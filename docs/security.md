@@ -1,0 +1,66 @@
+# Security, configuration and deployment
+
+Keep `.env.local`, Supabase server credentials, model API keys, generated corpora and build output out of Git and client bundles. The included example has placeholders only. Hosted question logging is off by default.
+
+## Isolate builds and runtime credentials
+
+Deploy one assistant for each portfolio in an account its owner controls. Load the widget from that assistant's HTTPS address. In excerpt mode, the application sends no questions to a model, database or maintainer service. Hosting providers may keep their own access logs. Leave request-body logging disabled on the hosting platform and any reverse proxy. The supplied Vercel build disables Next.js telemetry. [Next.js telemetry](https://nextjs.org/telemetry)
+
+Keep production model keys, database keys and assistant tokens in the runtime only. For a self-hosted assistant, run `npm run build` without those credentials, then start the app with `npm start` and the runtime-only variables. Include the same portfolio origin and approved source settings at build and runtime. For optional external services in a self-hosted production runtime, set `PORTFOLIO_AI_DEPLOYMENT=production` there. A native loopback development session can use separately configured test credentials if you enable the optional features.
+
+Source capture launches Chromium with a restricted environment. Local and containerized installs use Chrome's sandbox and should run as an unprivileged user. The supplied Vercel Linux browser runs within the platform's build environment without Chrome's own sandbox. This browser path refuses assistant, model and database credentials in its environment or standard build env files. Use the standard Vercel Git build for excerpts. Use a deployment with separate build and runtime credentials for optional model calls or stored questions. Approve only the public pages you control. [Puppeteer sandbox setup](https://pptr.dev/troubleshooting#setting-up-chrome-linux-sandbox)
+
+Keep production secrets scoped to Production. Enable Vercel System Environment Variables so the application can identify the deployment environment. Only a verified Vercel production environment can enable external services. Preview returns excerpts and disables persistence even if the opt-in flags and keys are inherited. Use Deployment Protection for private previews. [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables)
+
+### Withdraw an approved page
+
+Remove the page from your source list or manifest, then rebuild and check the same question and citation. Hosted rejects a snapshot from a different site or source-list configuration. If you need an immediate takedown, disable access to the assistant at your hosting boundary and remove its embed. Setting `PORTFOLIO_HOSTED_ENABLED=0` and redeploying disables the current chat and embed. Protect or remove previously deployed versions containing the old snapshot and verify that their URLs cannot serve the withdrawn data.
+
+## Protect requests and model spending
+
+Start with excerpts. They need no provider or database credentials. A per-IP edge limit protects the chat route in both excerpt and model modes. Hosted also enforces 60 requests per minute and two active requests per process. Configure the edge limit for the whole deployment because each instance has its own counters.
+
+When you enable generated replies, configure a quota backend and set spending controls in your provider account. The request limit protects server work, the Kit quota counts model calls, and provider controls apply to actual account spend. Review the provider's enforcement and timing before enabling public traffic. [Limit public chat requests](#limit-public-chat-requests) · [Hosted model setup](../README.md#optional-model-replies) · [Model Studio budget management](https://www.alibabacloud.com/help/en/model-studio/budget-management)
+
+| Quota backend | Setup and scope |
+| --- | --- |
+| Vercel Firewall SDK | For Hosted on Vercel production, create a Firewall rule using the `@vercel/firewall` condition and Rate Limit ID `portfolio-ai-qwen`. Set a request window, count and Deny action, then publish the rule. Enable Vercel system environment variables and redeploy. The rule counts model calls in one shared bucket per region. |
+| Supabase | For Next.js or Hosted, apply the two quota migrations below in order and set server-side `PORTFOLIO_AI_QUOTA_SUPABASE_URL` and `PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY`. Hosted selects this backend when either scoped variable is present, so configure both together. It enforces minute and daily limits and reserves against a daily budget. |
+
+For a new Supabase installation, run the [quota schema](../supabase/migrations/202611100001_vincent_ai_analytics.sql) followed by the [quota permissions migration](../supabase/migrations/202611290001_portfolio_ai_quota_grants.sql). An existing installation with the quota schema only needs the permissions migration. The service role writes analytics events and reserves quota via the RPC. [Vercel Firewall SDK setup](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting-sdk)
+
+The Supabase migration enables row-level security and limits application grants. Set `PORTFOLIO_AI_QUOTA_PER_MINUTE`, `PORTFOLIO_AI_QUOTA_PER_DAY`, `PORTFOLIO_AI_DAILY_BUDGET_USD`, `PORTFOLIO_AI_INPUT_USD_PER_MILLION` and `PORTFOLIO_AI_OUTPUT_USD_PER_MILLION`. Use conservative rates for the highest possible input tier. Each call reserves against a conservative estimate of 100,000 input and 700 output tokens. Compare actual usage in your provider dashboard.
+
+Both Hosted and native generation reserve before making the provider call. Failed or cancelled calls can consume reservations. Safety refusals, clarifications and insufficient-evidence replies return before reservation. Local model preview uses the provider directly without the shared quota.
+
+Hosted answers with a cited excerpt when usable evidence exists and model quota or generation fails. Native Next.js responds with `429` for an exhausted model quota and `503` when the quota service is unavailable. Set `PORTFOLIO_AI_TIMING=1` to distinguish a model reply from an excerpt and see the fallback reason. [Verify optional model replies](evaluation.md#verify-optional-model-replies)
+
+For Qwen, select a regional Model Studio pay-as-you-go endpoint matching your key. Set `PORTFOLIO_AI_PROVIDER=qwen`, `QWEN_API_KEY`, `QWEN_BASE_URL` and `QWEN_MODEL`. Use the base URL ending in `/compatible-mode/v1`. Start with `QWEN_JSON_MODE=object` for `qwen3.7-flash`. Use `schema` with a compatible provider endpoint. The server validates structured output in both modes. For OpenAI or AI Gateway set `PORTFOLIO_AI_PROVIDER=openai` or `gateway`, the corresponding `OPENAI_API_KEY` or `AI_GATEWAY_API_KEY`, and optionally `PORTFOLIO_AI_MODEL`. Native generation also requires `PORTFOLIO_AI_MODEL_ENABLED=1`. To use an alternative model on a native public deployment, include its `provider/model` in `allowedPublicModels` and configure the applicable provider prices and quota. Tell visitors that enabled generation sends their question and selected evidence to the chosen provider.
+
+## Control access to the native Next.js integration
+
+Local browser access requires the loopback-bound dev script and `PORTFOLIO_AI_LOCAL_DEV=1`. Keep the optional evaluation bearer token of at least 32 characters on the server. Public deployment requires `PORTFOLIO_AI_PUBLIC_ENABLED=1`, an exact HTTPS `PORTFOLIO_AI_PUBLIC_ORIGIN` and the configured abuse controls. Use the origin check for browser traffic and apply authentication or edge controls where your deployment needs them.
+
+For Vercel Preview, use an isolated project and enable platform Deployment Protection before enabling `PORTFOLIO_AI_PROTECTED_PREVIEW=1`. Verify unauthenticated requests to the actual preview URL and aliases are denied, then verify origin validation and cited excerpts. Atlas adds basic response headers in its Next config. Chat and click requests also use an origin-only referrer so protected page paths and queries stay out of their referrer headers.
+
+Set `PORTFOLIO_AI_ANALYTICS=1` and provide dedicated `PORTFOLIO_AI_ANALYTICS_SUPABASE_URL` and `PORTFOLIO_AI_ANALYTICS_SUPABASE_SECRET_KEY` to opt in to native session and event metadata. These events record counts and outcomes without raw questions and answers. Add the optional click endpoint to the panel config only when you want to send click events. `PORTFOLIO_AI_TIMING=1` independently logs latency and token counts.
+
+## Limit public chat requests
+
+Apply per-IP rate limits on the assistant deployment that receives chat requests. For the Hosted assistant on Vercel, open **Firewall → Configure → New Rule** and match **Request Path** `/api/preview`, **Method** `POST`, and **Environment** `Production`. Select **Rate Limit** with **IP** as the key and start with **5 requests per 60-second fixed window** and a **429** response. Publish the rule and review its matches in Firewall. On other hosts, configure the equivalent rule at your edge or reverse proxy for the route that receives questions. [Vercel rate limiting](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)
+
+For a native installation, apply limits to your configured chat route and, if you enable analytics, to its click route. The example uses `/api/studio-assistant` and `/api/studio-assistant/click`.
+
+On a single-rule Vercel plan, use the rule for per-IP protection and use Supabase for model quota if you enable generation. If your project uses its rule for the `portfolio-ai-qwen` SDK backend, apply a per-IP limit at another edge you control. Check the current rule allowance for your plan. [Vercel plan limits](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting#limits) · [SDK counting keys](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting-sdk#custom-rate-limit-keys)
+
+## Optional Hosted question logging
+
+Question logging is off by default. To enable it, connect your Hosted assistant to a Supabase project you control. Each installation writes accepted questions only to its configured project. A dedicated chat project lets you manage log access and retention separately from your portfolio data. You can also use an existing project you control.
+
+1. In your project's Supabase SQL Editor, apply the [question log migration](../supabase/migrations/202611260001_portfolio_ai_question_log.sql), then the [answer column migration](../supabase/migrations/202611260002_portfolio_ai_question_log_answer.sql). If you already log questions, apply only the answer migration before redeploying. The table uses row-level security and the server role can insert rows.
+2. Set `PORTFOLIO_HOSTED_QUESTION_LOG=1`, `PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_URL`, and `PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_SECRET_KEY` in the assistant's production server runtime after the capture build. The logging credentials are separate from model quota configuration.
+3. Redeploy and submit a fictional test question. In Supabase **Table Editor**, check the `question` and `answer` columns in `portfolio_ai_question_log`. Each row also stores the submission time, approved page path when available, and answer status. The answer is empty for historical records and errors that prevented a reply.
+
+Tell visitors what the deployment records and how long you keep it. The app masks common contact and credential patterns in both log fields. Free-form text can still contain personal information, so treat both columns as private. Masking a log copy has no effect on the separate request sent to an enabled model. Use synthetic questions in public examples. To stop collecting questions and replies, remove `PORTFOLIO_HOSTED_QUESTION_LOG` from the server environment and redeploy.
+
+For automatic cleanup, enable Cron in your Supabase project's **Integrations → Cron**. From the project dashboard, create a SQL job named `portfolio-ai-question-log-retention` that runs daily, for example at `17 3 * * *`. Paste the [retention query](../supabase/question-log-retention.sql) and adjust the default `14 days` to match your site's retention period. Check **History** after the first run. Use the job's **Active** toggle to pause cleanup. Projects that prefer manual cleanup can use the same query in the SQL Editor. [Supabase Cron setup](https://supabase.com/docs/guides/cron/quickstart)

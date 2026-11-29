@@ -1,0 +1,12 @@
+node_modules/
+.next/
+/next-env.d.ts
+.portfolio-knowledge/
+.vercel/
+private/
+exports/
+*.log
+.env*
+!.env.example
+coverage/
+*.tsbuildinfo
