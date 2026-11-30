@@ -42,7 +42,7 @@ Use a deployment that separates source capture from runtime credentials. Choose 
 
 The [security guide](docs/security.md) explains how to set up Vercel Firewall or Supabase for model quota. Keep a separate per-IP request limit for public traffic. On Hobby, you can use the per-IP rule alongside Supabase model quota. After redeploying, ask a question with a known source and check usage in your provider dashboard. [Request and quota setup](docs/security.md#limit-public-chat-requests)
 
-Generated replies send the question and selected public passages to your provider and can incur token charges. The widget keeps the question text in the current interaction by default. The assistant returns cited excerpts when generation or quota is unavailable. Set `PORTFOLIO_HOSTED_MODEL=0` and redeploy to use excerpts for every question.
+Generated replies send the question and selected public passages to your provider and can incur token charges. The widget keeps the current conversation in browser memory. The assistant returns cited excerpts when generation or quota is unavailable. Set `PORTFOLIO_HOSTED_MODEL=0` and redeploy to use excerpts for every question.
 
 ## Install into your Next.js portfolio
 
@@ -55,6 +55,8 @@ npx -y shadcn@4.23.0 add 'OWNER/REPOSITORY/portfolio-ai#PUBLISHED_REF'
 Review the file targets before installing. Use `.portfolio-ai/SETUP.md` to connect your layout, approve public sources, and test with mocks. The same [UI customization guide](components/portfolio-chat/UI_CUSTOMIZATION.md) comes with the panel. Node 24, Next 16 and React 19 are the tested baseline. [Registry file targets](registry.json) · [Manual setup and example](docs/integration.md#install-into-an-existing-host) · [Upgrade a customized installation](docs/integration.md#upgrade-a-customized-installation)
 
 ## Local development
+
+Develop and review shared code, tests, and documentation in the canonical `vincentlow02/portfolio-ai-source-kit/main` branch. Sync tested changes from that branch into the V2 deployment mirror. [Canonical source kit](https://github.com/vincentlow02/portfolio-ai-source-kit/tree/main)
 
 - [Preview the widget in a local Vite portfolio](docs/integration.md#vite-local-preview)
 - [Try Qwen in the local preview](docs/integration.md#preview-qwen-locally)

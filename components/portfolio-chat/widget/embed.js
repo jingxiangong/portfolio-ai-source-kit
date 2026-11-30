@@ -130,7 +130,7 @@
     const lang = new URLSearchParams(location.search).get("lang");
     const source = lang ? `${pathname}?lang=${lang}` : pathname;
     if (!approved.has(source) || document.querySelector('[data-portfolio-access="protected"], input[type="password"]')) return;
-    const robots = document.querySelectorAll('meta[name="robots" i], meta[name="googlebot" i]');
+    const robots = document.querySelectorAll('meta[name="robots" i], meta[name="googlebot" i], meta[name="portfolioai" i]');
     if (Array.from(robots).some(meta => /\b(?:noindex|none)\b/iu.test(meta.getAttribute("content") ?? ""))) return;
     return { pathname, ...(lang ? { lang } : {}) };
   }
@@ -149,7 +149,10 @@
     if (shadow.activeElement === selectionAction) return;
     const page = currentPage();
     const selection = window.getSelection();
-    const main = document.querySelector("main");
+    const excluded = "nav, [role='navigation'], footer, [role='contentinfo'], button, input, textarea, select, form, [contenteditable], [hidden], [inert], [aria-hidden='true' i]";
+    const main = Array.from(document.querySelectorAll('main,[role="main"]')).find(element =>
+      !element.closest(excluded) && element.getClientRects().length &&
+      element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) !== false);
     if (!page || !main || !selection || selection.isCollapsed || selection.rangeCount !== 1) return hideSelection();
 
     const range = selection.getRangeAt(0);
@@ -157,15 +160,15 @@
     const element = node => node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     const start = element(range.startContainer);
     const end = element(range.endContainer);
-    const excluded = "nav, footer, button, input, textarea, select, form, [contenteditable], [hidden], [inert], [aria-hidden='true' i]";
     if (text.length < 3 || text.length > 1200 || !start || !end || !main.contains(start) || !main.contains(end) ||
         start.closest(excluded) || end.closest(excluded) || Array.from(main.querySelectorAll(excluded)).some(node => range.intersectsNode(node))) return hideSelection();
     const rect = range.getBoundingClientRect();
     if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight) return hideSelection();
 
-    const section = start.closest("section[id]");
+    const regions = "section[id], article[id], [role='region'][id], [role='article'][id]";
+    const section = start.closest(regions);
     const { pathname, ...language } = page;
-    selected = { pagePath: pathname, text, sectionId: section && section === end.closest("section[id]") ? section.id : null, ...language };
+    selected = { pagePath: pathname, text, sectionId: section && section === end.closest(regions) ? section.id : null, ...language };
     selectionAction.hidden = false;
     positionSelectionAction(rect);
   }

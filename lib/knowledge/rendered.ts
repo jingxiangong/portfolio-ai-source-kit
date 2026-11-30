@@ -14,48 +14,76 @@ function originUrl(origin: string, source: string) {
   return origin + source;
 }
 
-async function inspectPublishedPage(page: Page, language: string, title: string, options: {
+async function inspectPublishedPage(page: Page, language: string | undefined, title: string | undefined, options: {
   expected?: Parameters<VerifyPublishedDocument>[0]["sections"];
   localPreview?: boolean;
   includeLinks?: boolean;
 } = {}) {
   return page.evaluate(({ language, title, expected, localPreview, includeLinks }) => {
+    const observedLanguage = document.documentElement.lang.toLowerCase().split("-")[0];
     const robots = Array.from(document.querySelectorAll('meta[name="robots" i],meta[name="googlebot" i],meta[name="portfolioai" i]'));
-    if (document.documentElement.lang.toLowerCase().split("-")[0] !== language ||
+    if ((language !== undefined && observedLanguage !== language) ||
         document.querySelector('[data-portfolio-access="protected"],input[type="password"]') ||
         robots.some(meta => /\b(?:noindex|none)\b/iu.test(meta.getAttribute("content") ?? ""))) {
       throw new Error("Source is protected, not indexed, or served in a different language");
     }
     const hidden = 'button,form,script,style,noscript,template,[hidden],[inert],[aria-hidden="true" i],[data-portfolio-access="protected"]';
-    const excluded = 'nav,footer,' + hidden;
+    const navigation = 'nav,[role="navigation"]';
+    const landmark = 'main,[role="main"]';
+    const excluded = navigation + ',footer,[role="contentinfo"],' + hidden;
+    const headings = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
+    const regions = 'section,article,[role="region"],[role="article"]';
+    const prose = 'p,li,blockquote,pre,figcaption,dt,dd,[role="listitem"]';
+    const rows = 'tr,[role="row"]';
     const dom = {
       normalize(text: string) { return text.replace(/\s+/gu, " ").trim(); },
+      title(text: string) { return text.slice(0, 200).replace(/[\ud800-\udbff]$/u, "").trimEnd(); },
       visible(node: HTMLElement, selectors = excluded) {
         return !node.closest(selectors) && node.getClientRects().length > 0 &&
           node.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true });
       },
-      text(scope: HTMLElement, selectors = excluded) {
+      runs(scope: HTMLElement, selectors = excluded) {
         // An element's innerText can fall back to hidden textContent. Read
         // rendered text ranges and keep excluded descendants out of both adapters.
-        if (!this.visible(scope, selectors)) return "";
+        const runs: Array<{ block: HTMLElement; text: string }> = [];
+        if (!this.visible(scope, selectors)) return runs;
         const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
         const range = document.createRange();
-        let text = "";
-        let previousBlock = null;
+        let previousVisualBlock: HTMLElement | undefined;
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
           const parent = node.parentElement;
           if (!parent || !this.visible(parent, selectors)) continue;
           range.selectNodeContents(node);
           if (!range.getClientRects().length) continue;
-          let block: HTMLElement = parent;
-          while (block !== scope && block.parentElement && getComputedStyle(block).display.startsWith("inline")) {
-            block = block.parentElement;
+          const semantic = parent.closest<HTMLElement>(headings) ?? parent.closest<HTMLElement>(rows) ?? parent.closest<HTMLElement>(prose);
+          let visualBlock: HTMLElement = parent;
+          while (visualBlock !== scope && visualBlock.parentElement) {
+            const display = getComputedStyle(visualBlock).display;
+            if (display !== "inline" && !(semantic && display.startsWith("inline"))) break;
+            visualBlock = visualBlock.parentElement;
           }
-          if (previousBlock && previousBlock !== block) text += " ";
-          previousBlock = block;
-          text += node.textContent;
+          const link = parent.closest<HTMLElement>("a[href]");
+          const standaloneLink = link?.parentElement === scope && (visualBlock === scope || visualBlock === link);
+          const block = semantic && scope.contains(semantic) ? semantic : standaloneLink ? link : visualBlock;
+          const previous = runs.at(-1);
+          const text = node.textContent ?? "";
+          if (previous?.block === block) previous.text += (previousVisualBlock === visualBlock ? "" : " ") + text;
+          else runs.push({ block, text });
+          previousVisualBlock = visualBlock;
         }
-        return this.normalize(text);
+        return runs.map(({ block, text }) => ({ block, text: this.normalize(text) })).filter(run => run.text);
+      },
+      text(scope: HTMLElement, selectors = excluded) {
+        return this.runs(scope, selectors).map(run => run.text).join(" ");
+      },
+      anchor(node: HTMLElement | null) {
+        const id = node?.id;
+        return node && id && this.visible(node) && /^[A-Za-z0-9_-]{1,160}$/u.test(id) &&
+          document.querySelectorAll("#" + CSS.escape(id)).length === 1 ? id : null;
+      },
+      region(node: HTMLElement, main: HTMLElement) {
+        const region = node.closest<HTMLElement>(regions);
+        return region && main.contains(region) ? region : main;
       },
       linkSurface(scope: HTMLElement, selectors = excluded): LinkSurface {
         const anchors = Array.from(scope.querySelectorAll<HTMLAnchorElement>("a[href]")).flatMap(link => {
@@ -69,24 +97,66 @@ async function inspectPublishedPage(page: Page, language: string, title: string,
       },
     };
 
-    const main = document.querySelector("main");
-    if (!(main instanceof HTMLElement) || !dom.visible(main)) throw new Error("Missing visible public main content");
+    const main = Array.from(document.querySelectorAll<HTMLElement>(landmark)).find(node => dom.visible(node));
+    if (!main) throw new Error("Missing visible public main content");
+    const runs = dom.runs(main);
+    const documentTitle = dom.title(dom.normalize(document.title));
+    const firstHeading = runs.find(({ block }) => block.matches(headings))?.text;
+    const pageTitle = title ?? dom.title(firstHeading || documentTitle);
+    const project = main.getAttribute("data-portfolio-project");
+
+    type Section = { title: string; anchor: string | null; lines: string[] };
+    const preamble: Section = { title: pageTitle, anchor: null, lines: [] };
+    const capturedSections = [preamble];
+    const current = new Map<HTMLElement, Section>();
+    let previousSection: Section | undefined;
+    for (const { block, text } of runs) {
+      let region = dom.region(block, main);
+      if (block.matches(headings)) {
+        const anchor = dom.anchor(block) ?? (!current.has(region) && region !== main ? dom.anchor(region) : null);
+        const section = { title: dom.title(text), anchor, lines: [] };
+        current.set(region, section);
+        capturedSections.push(section);
+        previousSection = section;
+      } else {
+        // Bare links under the landmark are captured separately as destinations.
+        // Inline links and links with a containing section keep their context.
+        if (block.parentElement === main && block.matches("a[href]")) {
+          previousSection = undefined;
+          continue;
+        }
+        while (!current.has(region) && region !== main) region = dom.region(region.parentElement ?? main, main);
+        let section = current.get(region) ?? preamble;
+        if (section.lines.length && section !== previousSection) {
+          // Text after a nested article or section is a separate passage.
+          // Joining it to earlier text could certify an invented selection.
+          section = { title: dom.title(text), anchor: null, lines: [] };
+          current.set(region, section);
+          capturedSections.push(section);
+        }
+        section.lines.push(text);
+        previousSection = section;
+      }
+    }
 
     let linkSurfaces: LinkSurface[] = [];
     if (includeLinks) {
       const footers = Array.from(document.querySelectorAll<HTMLElement>("footer,[role=contentinfo]"))
-        .filter(footer => !footer.closest("main,article,aside,nav") && dom.visible(footer, hidden));
-      linkSurfaces = [dom.linkSurface(main), ...footers.map(footer => dom.linkSurface(footer, "nav," + hidden))];
+        .filter(footer => !footer.closest(landmark + ",article,aside," + navigation) && dom.visible(footer, hidden));
+      linkSurfaces = [dom.linkSurface(main), ...footers.map(footer => dom.linkSurface(footer, navigation + "," + hidden))];
     }
 
     if (expected) {
-      let mainText: string | undefined;
+      const mainText = runs.map(run => run.text).join(" ");
+      const byAnchor = new Map(capturedSections.filter(section => section.anchor).map(section => [section.anchor, section]));
       const missing = expected.find(({ anchor, text, title }) => {
         let published: string;
         if (anchor) {
           const candidates = document.querySelectorAll("#" + CSS.escape(anchor));
           const target = candidates[0];
           if (candidates.length !== 1 || !(target instanceof HTMLElement) || !main.contains(target) || !dom.visible(target)) return true;
+          const captured = byAnchor.get(anchor);
+          if (captured && captured.title === title && dom.normalize(captured.lines.join("\n")) === dom.normalize(text)) return false;
           published = dom.text(target);
           if (/^H[1-6]$/u.test(target.tagName)) {
             for (let sibling = target.nextElementSibling; sibling instanceof HTMLElement; sibling = sibling.nextElementSibling) {
@@ -95,46 +165,31 @@ async function inspectPublishedPage(page: Page, language: string, title: string,
             }
           }
         } else {
-          mainText ??= dom.text(main);
           published = mainText;
         }
         const normalized = dom.normalize(published);
-        const matchesTitle = normalized.includes(dom.normalize(title)) || (localPreview && !anchor && title === document.title.trim().slice(0, 200));
+        const matchesTitle = normalized.includes(dom.normalize(title)) || (localPreview && !anchor && title === documentTitle);
         return !matchesTitle ||
           !text.split(/\r?\n/u).filter(line => line.trim()).every(line => normalized.includes(dom.normalize(line)));
       });
-      return { missing: missing?.title ?? null, sections: [], linkSurfaces };
+      return { missing: missing?.title ?? null, sections: [], linkSurfaces, observedLanguage, pageTitle, project };
     }
 
-    const sections: Array<{ title: string; anchor: string | null; text: string }> = [];
-    let current = { title, anchor: null as string | null, text: "" };
-    for (const node of main.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,figcaption,dt,dd,tr")) {
-      if (!dom.visible(node) || node.parentElement?.closest("li,blockquote,pre,tr")) continue;
-      const text = dom.text(node);
-      if (!text) continue;
-      if (/^H[1-6]$/u.test(node.tagName)) {
-        if (current.text.trim()) sections.push(current);
-        const section = node.closest("section[id]");
-        const anchor = node.id || (section?.querySelector("h1,h2,h3,h4,h5,h6") === node ? section.id : null);
-        current = { title: text, anchor, text: "" };
-      } else {
-        current.text += (current.text ? "\n" : "") + text;
-      }
-    }
-    if (current.text.trim()) sections.push(current);
     // A preamble and a repeated heading can share a title and page-level link.
+    const sections = capturedSections.filter(section => section.lines.length)
+      .map(({ title, anchor, lines }) => ({ title, anchor, text: lines.join("\n") }));
     const pageSections = new Map<string, (typeof sections)[number]>();
     const merged = [];
     for (const section of sections) {
       const previous = section.anchor ? undefined : pageSections.get(section.title);
       if (previous) {
-        previous.text += "\n" + section.text;
+        previous.text += "\n" + section.title + "\n" + section.text;
         continue;
       }
       merged.push(section);
       if (!section.anchor) pageSections.set(section.title, section);
     }
-    return { missing: null, sections: merged, linkSurfaces };
+    return { missing: null, sections: merged, linkSurfaces, observedLanguage, pageTitle, project };
   }, { language, title, ...options });
 }
 
@@ -179,18 +234,9 @@ export async function captureSiteSource(browser: Browser, origin: string, source
 }
 
 export async function captureSitePage(page: Page, sourcePath: string): Promise<KnowledgeSource> {
-  const language = knowledgeLanguage.parse(await page.evaluate(() => document.documentElement.lang.toLowerCase().split("-")[0]));
-  const { title, project } = await page.evaluate(() => {
-    const headings = Array.from(document.querySelectorAll<HTMLElement>("main h1, main h2, main h3, main h4, main h5, main h6"));
-    const heading = headings.find(element => !element.closest('[hidden],[inert],[aria-hidden="true" i]') &&
-      element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }));
-    return {
-      title: (heading?.innerText.trim() || document.title.trim()).slice(0, 200),
-      project: document.querySelector("main")?.getAttribute("data-portfolio-project") ?? null,
-    };
-  });
+  const { observedLanguage, pageTitle: title, project, sections } = await inspectPublishedPage(page, undefined, undefined);
+  const language = knowledgeLanguage.parse(observedLanguage);
   const projectId = project ?? /^\/(?:projects|work|case-studies)\/([^/]+)$/u.exec(knowledgePath(sourcePath))?.[1] ?? null;
-  const { sections } = await inspectPublishedPage(page, language, title);
   return {
     access: "public", format: "rendered",
     page: { url: sourcePath, title, language, kind: projectId === null ? "page" : "case-study", projectId },

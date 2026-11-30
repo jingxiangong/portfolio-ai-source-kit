@@ -186,6 +186,11 @@
           "target": "~/lib/portfolio-chat/request-body.ts"
         },
         {
+          "path": "lib/portfolio-chat/keyword-search.ts",
+          "type": "registry:file",
+          "target": "~/lib/portfolio-chat/keyword-search.ts"
+        },
+        {
           "path": "lib/portfolio-chat/retrieval.ts",
           "type": "registry:file",
           "target": "~/lib/portfolio-chat/retrieval.ts"

@@ -6,7 +6,7 @@
   <title>Portfolio AI</title>
   <link rel="license" href="/widget/geist-OFL.txt">
   <link rel="stylesheet" href="/preview.css">
-  <script type="module" src="/preview.js"></script>
+  <script type="module" src="/preview.js?v=2"></script>
 </head>
 <body class="shell" data-layout="desktop" data-portfolio-origin="{{portfolio-origin}}">
   <main class="panel" aria-labelledby="chat-title" tabindex="-1">
@@ -17,7 +17,7 @@
         <button id="close" type="button" aria-label="Close Portfolio AI" title="Close Portfolio AI"><img src="/widget/close.svg" alt=""></button>
       </div>
     </header>
-    <div class="content" id="chat-content">
+    <div class="content" id="chat-content" role="region" aria-label="Chat history" tabindex="0">
       <section class="welcome" id="welcome" aria-label="Suggested questions">
         <h2>Ask me anything.</h2>
         <div class="suggestions">
@@ -27,16 +27,7 @@
           <button type="button"><img src="/widget/suggestion.svg" alt=""><span>Tell me about the portfolio owner</span></button>
         </div>
       </section>
-      <section class="messages" id="messages" aria-label="Conversation" hidden>
-        <div class="user" role="group" aria-label="Your question">
-          <blockquote class="messageQuote" id="asked-quote" hidden>
-            <img src="/widget/quote.svg" alt="">
-            <span id="asked-quote-text"></span>
-          </blockquote>
-          <p id="asked"></p>
-        </div>
-        <div id="output" aria-live="polite" aria-atomic="true"></div>
-      </section>
+      <section class="messages" id="messages" role="log" aria-label="Conversation" hidden></section>
     </div>
     <div class="composerArea">
       <div class="quotePreview" id="quote" hidden>

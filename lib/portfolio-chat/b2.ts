@@ -1,16 +1,19 @@
 import type { PortfolioChunk, PortfolioCorpus } from "../portfolio-knowledge";
 import { isExcludedLink } from "../knowledge/link-url";
 import { resolveRecommendations, validateAnswer, type B2Intent, type ChatMessage } from "./core";
-import { comparisonQuestion, comparisonTopicMatcher, countedPeopleNouns, isSubstantivePassage, nonHumanCountSuffix, removeProjectLabels, resolveContext, resolveProjects, retrieveEvidence, sourceMatchesSpecificIntent, validationFollowUp, type RetrievalPhase, type RetrievalResult } from "./retrieval";
+import { comparisonQuestion, comparisonTopicMatcher, countedPeopleNouns, isSubstantivePassage, nonHumanCountSuffix, removePageLabel, removeProjectLabels, resolveContext, resolveProjects, retrieveEvidence, sourceMatchesSpecificIntent, validationFollowUp, type RetrievalPhase, type RetrievalResult } from "./retrieval";
 import { languageInstruction, type ResponseLanguage } from "./language";
 import { audienceStatement, hasEnglishEvidenceAnchor, personalRoleLabel } from "./grounding";
 import { defaultPortfolioChatConfig, projectPath, replaceOwnerMentions, sourcePath as pathnameOf, isInternalSource, type PortfolioChatConfig } from "./engine-config";
+import { retrievalMode } from "./embedding-model.mjs";
 
 export { b2Schema } from "./answer-schema";
 export { validateB2 } from "./grounding";
 
 export type PageContext = { pathname: string; lang?: "en" | "zh" | "ja"; sectionId?: string };
 const overviewQuestion = /(?:\bwhat is\b|\bwhat's\b|\btell me about\b|是什么|什么产品|介绍|どんな|とは)/iu;
+const introductionRequest = /^(?:(?:what (?:is|was)|what['’]s|(?:tell me|learn)(?: more)? about|describe|introduce|explain)(?: (?:the|it|this|that|the project|this project))?|what does(?: (?:it|this|that|the project|this project))? do|(?:请)?(?:简单)?介绍(?:一下)?|(?:它|这个项目|该项目)?是(?:什么|什麼)(?:产品|項目|项目)?|(?:とは|とは何ですか|について(?:教えて(?:ください)?|紹介してください)|はどんな(?:プロジェクト|作品)ですか))?$/iu;
+const summarySection = /^(?:overview|summary|introduction|about(?: the project)?|project (?:overview|summary|at a glance)|简介|簡介|概述|介绍|介紹|概要|紹介|はじめに)$/iu;
 const audienceQuestion = /(?:\b(?:target audience|target users?|who (?:is|was) .{0,60} for|who uses)\b|目标用户|目标人群|适合谁|対象ユーザー|対象者|誰のため)/iu;
 const presentationQuestion = /(?:website|web\s?page|landing page|presentation|marketing|网站|网页|介绍页|展示页面|ウェブ|サイト|紹介ページ)/iu;
 const presentationSection = /(?:landing page|product (?:introduction|presentation) page|website|产品介绍页|产品展示页|紹介ページ|ランディングページ)/iu;
@@ -131,11 +134,13 @@ export function parsePageContext(value: unknown, corpus: PortfolioCorpus, config
   return { path, projectId: page.kind === "case-study" || page.kind === "project-detail" ? page.projectId : null, sectionId: hint.sectionId as string | undefined, lang: hint.lang as "en" | "zh" | "ja" | undefined };
 }
 
-export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage[], page: ReturnType<typeof parsePageContext>, responseLanguage: ResponseLanguage = page?.lang ?? "en", selectedChunk?: PortfolioChunk, timing?: (phase: "retrieval" | "assembly" | RetrievalPhase, milliseconds: number) => void, config = defaultPortfolioChatConfig, allowUnstructuredCatalog = false) {
+export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage[], page: ReturnType<typeof parsePageContext>, responseLanguage: ResponseLanguage = page?.lang ?? "en", selectedChunks?: readonly PortfolioChunk[], timing?: (phase: "retrieval" | "assembly" | RetrievalPhase, milliseconds: number) => void, config = defaultPortfolioChatConfig, allowUnstructuredCatalog = false) {
   const packStarted = timing ? performance.now() : 0;
   const query = messages.at(-1)!.content;
   const ownerQuery = replaceOwnerMentions(query, config);
-  const resolved = resolveContext(messages, corpus, config);
+  const selectedChunk = selectedChunks?.[0];
+  const selectionWithoutEvidence = selectedChunks?.length === 0;
+  const resolved = resolveContext(selectedChunks ? messages.slice(-1) : messages, corpus, config);
   const explicit = resolved.explicit;
   const comparison = comparisonQuestion.test(query) || resolved.carryComparison;
   const topic = requestedTopic(query);
@@ -146,19 +151,25 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
   const personal = !explicit.length && (personalOverviewQuestion.test(ownerQuery) || ownerIdentityQuestion.test(ownerQuery) ||
     /(?:介绍|介紹|了解)(?:一下)?\s*portfolioowner\s*[?？。！!]*$|portfolioowner\s*について(?:教えて|知りたい|紹介|説明)/iu.test(ownerQuery));
   const referencedProject = !explicit.length && !resolved.ambiguous && resolved.projects.length > 0;
-  let projects = listRequested || personal ? [] : resolved.projects.length ? resolved.projects : page?.projectId ? [page.projectId] : [];
+  const pageProject = selectedChunk?.projectId ?? page?.projectId;
+  const sourceTopic = !listRequested && !personal && !selectedChunks ? resolved.sourcePage : undefined;
+  let projects = listRequested || personal || sourceTopic ? [] : resolved.projects.length ? resolved.projects : pageProject ? [pageProject] : [];
   if (comparison && projects.length === 1 && explicit.length === 1 && page?.projectId && page.projectId !== explicit[0]) projects = [page.projectId, explicit[0]];
+  const keywordMode = (config.retrievalMode ?? retrievalMode()) === "keyword";
+  const topicQuery = sourceTopic ? removePageLabel(query, sourceTopic.title) : query;
+  const introduction = Boolean(projects.length === 1 || sourceTopic) && introductionRequest.test(
+    removeProjectLabels(topicQuery, projects, corpus, config).replace(/[\p{P}\s]+$/u, "").trim());
   const intent: B2Intent = listRequested ? "PROJECT_LIST"
     : comparison ? "COMPARISON"
     : personal ? "PERSONAL_OVERVIEW"
     : (roleQuestion.test(ownerQuery) || /\bresponsible for\b/iu.test(ownerQuery)) && projects.length ? "PROJECT_ROLE"
     : (researchQuestion.test(query) || referencedProject && /validat|验证|検証/iu.test(query)) && projects.length ? "PROJECT_RESEARCH"
-    : explicit.length && overviewQuestion.test(query) ? "PROJECT_OVERVIEW"
+    : (keywordMode ? introduction : explicit.length && overviewQuestion.test(query)) ? "PROJECT_OVERVIEW"
     : "OTHER";
   const allowProjectEvidence = personal && representativeProjectQuestion.test(query);
   // A page can supply a missing subject, but cannot resolve a conversation
   // that explicitly referred to several projects.
-  const ambiguous = !selectedChunk && resolved.ambiguous && (resolved.multiplePriorProjects || !page?.projectId);
+  const ambiguous = !selectedChunk && resolved.ambiguous && (resolved.ambiguousEntity || resolved.multiplePriorProjects || !page?.projectId);
   const comparisonTopic = resolved.carryComparison ? comparisonTopicMatcher(query) : undefined;
   const genericParticipantComparison = !selectedChunk && intent === "COMPARISON" && projects.length === 2 && explicit.length === 2 &&
     isExplicitParticipantComparison(query,explicit,corpus,config);
@@ -169,14 +180,14 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
   // A bare clarification answer has no extra attributes to lose. Resolve its
   // project scope separately so project-name tokens cannot distort the query.
   const scopedTestingClarification = resolved.carryComparison && /^(?:test|testing)[?.!]*$/iu.test(query.trim());
-  const searchQuery = scopedTestingClarification ? query : [...projects, query, resolved.topic].filter(Boolean).join(" ");
+  const searchQuery = scopedTestingClarification ? query : [...projects, topicQuery, resolved.topic].filter(Boolean).join(" ");
   const searchMessages: ChatMessage[] = [{ role: "user", content: searchQuery }];
   const retrievalStarted = timing ? performance.now() : 0;
   const searchScope = projects.length ? projects : undefined;
-  const skipRetrieval = (listRequested && !selectedChunk) || ambiguous || ambiguousTopic || tooManyComparisonProjects || tooManyComparisonTerms;
+  const skipRetrieval = selectionWithoutEvidence || (listRequested && !selectedChunk) || ambiguous || ambiguousTopic || tooManyComparisonProjects || tooManyComparisonTerms;
   let retrieval: RetrievalResult = skipRetrieval
     ? { qualifiedMatches: [], candidates: [], scores: new Map(), fallback: false }
-    : await retrieveEvidence(corpus, searchMessages, config, timing, searchScope);
+    : await retrieveEvidence(corpus, searchMessages, config, timing, searchScope, sourceTopic?.url);
   // A duplicated explicit project label can lower semantic similarity. Retry
   // an empty search with only context-derived labels; all normal qualification
   // thresholds still apply, and existing non-empty results stay unchanged.
@@ -193,10 +204,11 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
       retrieval = await retrieveEvidence(corpus, [{role:"user",content:stripped}], config, timing, projects);
     }
   }
-  const overview = overviewQuestion.test(query) && !presentationQuestion.test(query);
+  const overview = (keywordMode ? introduction : overviewQuestion.test(query)) && !presentationQuestion.test(query);
   const eligible = corpus.chunks.filter(c => {
     const sourcePath = pathnameOf(c.sourceUrl);
-    return !tooManyComparisonProjects && !tooManyComparisonTerms && c.accessLevel === "public" && (!projects.length || projects.includes(c.projectId ?? "")) && isSubstantivePassage(c) && (!comparisonTopic?.hasTopic || comparisonTopic.matches(c.content)) && (!genericParticipantComparison || hasDirectStudyParticipants(c.content)) && corpus.pages.some(p => p.url === c.sourceUrl.split("#")[0]) &&
+    return !selectionWithoutEvidence && !tooManyComparisonProjects && !tooManyComparisonTerms && c.accessLevel === "public" && (!projects.length || projects.includes(c.projectId ?? "")) && isSubstantivePassage(c) && (!comparisonTopic?.hasTopic || comparisonTopic.matches(c.content)) && (!genericParticipantComparison || hasDirectStudyParticipants(c.content)) && corpus.pages.some(p => p.url === c.sourceUrl.split("#")[0]) &&
+      (!sourceTopic || c.sourceUrl.split("#")[0] === sourceTopic.url) &&
       (!genericJapaneseTesting || c.language !== "en" || describesCompletedEnglishTest(c.content)) &&
       (!overview || !presentationSection.test(c.sectionTitle)) &&
       (intent !== "PERSONAL_OVERVIEW" || sourcePath === config.profilePath || allowProjectEvidence && c.projectId !== null && (sourcePath === projectPath(corpus, config, c.projectId, c.language) || sourcePath === config.publicOverviewPath));
@@ -241,15 +253,15 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
     if (c.buildVersion !== corpus.contentHash || c.accessLevel !== "public" || !corpus.pages.some(page => page.url === c.sourceUrl.split("#")[0])) return;
     const body = c.content.slice(c.content.indexOf("\n") + 1).normalize("NFKC").replace(/\s+/gu, " ").trim();
     const textKey = [c.projectId ?? c.sourceUrl.split("#")[0], c.language, body].join("\0");
-    if (seenText.has(textKey)) return;
+    if (seenText.has(textKey) && reason !== "verified-selection") return;
     result.push(c);
     seen.add(c.chunkId);
     seenText.add(textKey);
     bytes += size;
     if (reason) supplements.set(c.chunkId, reason);
   };
-  if (selectedChunk && eligible.includes(selectedChunk)) add(selectedChunk, "verified-selection");
-  if (!selectedChunk && !ranked.length && page?.projectId && projects.length === 1 && projects[0] === page.projectId &&
+  for (const chunk of selectedChunks ?? []) if (eligibleSet.has(chunk)) add(chunk, "verified-selection");
+  if (!selectedChunks && !ranked.length && projects.length === 1 && (projects[0] === page?.projectId || referencedProject) &&
       /^(?:how was (?:it|this project) (?:tested|validated|evaluated)|how did (?:the team|they) (?:test|validate|evaluate) (?:it|this project))[?!.]*$/iu.test(query.trim())) {
     const completedTest = eligible.find(chunk => chunk.language === "en" && describesCompletedEnglishTest(chunk.content));
     if (completedTest) add(completedTest, "current-project-testing");
@@ -318,6 +330,14 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
         pathnameOf(c.sourceUrl) === projectPath(corpus, config, c.projectId, language));
       if (example) add(example);
     }
+  } else if (intent === "PROJECT_OVERVIEW" && keywordMode && !selectedChunks) {
+    const [id] = projects;
+    const path = id && projectPath(corpus, config, id, language);
+    const chunks = sourceTopic ? eligible : eligible.filter(chunk => chunk.projectId === id && (!path || pathnameOf(chunk.sourceUrl) === path));
+    const summaries = chunks.filter(chunk => summarySection.test(chunk.sectionTitle) || chunk.sectionTitle === chunk.pageTitle);
+    const summary = summaries.find(chunk => chunk.language === language) ?? summaries[0] ??
+      (chunks.length === 1 ? chunks[0] : ranked.find(chunk => chunks.includes(chunk)));
+    if (summary) add(summary, "project-overview");
   } else if (intent === "PROJECT_OVERVIEW") {
     for (const id of projects) {
       const projectChunks = [...new Set([...ranked, ...eligible])].filter(c => c.projectId === id && c.language === language &&
@@ -393,7 +413,7 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
     for (const c of ranked) { const key = c.projectId + "|" + c.sectionTitle; if (!sections.has(key)) { add(c); sections.add(key); } }
     for (const c of ranked) add(c);
   }
-  const pack = { config, intent, projects, ambiguous, ambiguousTopic, catalog: listRequested ? catalog : null, topic, topicQualified, allowProjectEvidence, entries: result.map((chunk, i) => ({ key: `E${i + 1}`, chunk, reason: supplements.get(chunk.chunkId) ?? "qualified-match" })), bytes, fallback: retrieval.fallback };
+  const pack = { config, intent, projects, ambiguous, ambiguousTopic, catalog: listRequested ? catalog : null, topic, topicQualified, contextTopic: resolved.topic, allowProjectEvidence, entries: result.map((chunk, i) => ({ key: `E${i + 1}`, chunk, reason: supplements.get(chunk.chunkId) ?? "qualified-match" })), bytes, fallback: retrieval.fallback };
   timing?.("assembly", performance.now() - packStarted - retrievalDuration);
   return pack;
 }

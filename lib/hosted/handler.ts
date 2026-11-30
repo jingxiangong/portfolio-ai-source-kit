@@ -132,7 +132,7 @@ export async function answerHostedQuestion(request: Request) {
     const result = followUp ? widgetFollowUpReply(corpus, followUp) : model
       ? await model(messages, language, quote, { page, signal: request.signal, reserve: reserveHostedModelQuota, fallbackToExcerpt: true, timing })
       : await excerptReply(corpus, messages, language, quote, page, timing, config);
-    const payload = widgetResponse(result, origin, followUp ? undefined : { corpus, language, question: messages.at(-1)!.content });
+    const payload = widgetResponse(result, origin, followUp ? undefined : { corpus, language, messages, config });
     const response = Response.json(payload, { headers });
     answerStatus = "excerptFallback" in result && result.excerptFallback ? "excerpt_fallback" :
       "insufficient" in result && result.insufficient ? "insufficient" : "answered";

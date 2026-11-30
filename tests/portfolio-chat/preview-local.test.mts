@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import type { HTTPRequest } from "puppeteer";
 import { buildKnowledgeCorpus, type KnowledgeSource } from "../../lib/knowledge/contract";
 import { embeddingModelDirectory } from "../../lib/portfolio-chat/embedding-model.mjs";
 import { launchBrowser } from "../../scripts/portfolio-knowledge/anonymous-browser.mjs";
@@ -147,15 +148,20 @@ test("standalone Hosted follow-ups open the exact public section even with dupli
     page: { url: `/work/${id}`, title, projectId: id, language: "en", kind: "case-study" },
     sections: [{ title: "Materials", anchor: "materials", text: material }, { title: "Research", anchor: "research", text: research }],
   });
-  const research = "The Oak team interviewed park guides at six trail entrances.";
+  const research = "The Oak team interviewed park guides about the prototype housing at six trail entrances.";
   const corpus = await buildKnowledgeCorpus([
     source("oak", "Oak", "The prototype featured an anodized aluminum housing.", research),
     source("cedar", "Cedar", "The prototype featured a recycled plastic enclosure.", "The Cedar team ran surveys at the railway terminal."),
   ], "local-preview", async () => {});
-  const first = widgetResponse({ answer: "An anodized aluminum housing.", sources: [{ section: "Materials", url: "/work/oak#materials" }] }, portfolioOrigin, { corpus, language: "en" });
+  const first = widgetResponse({ answer: "An anodized aluminum housing.", sources: [{ section: "Materials", url: "/work/oak#materials" }] }, portfolioOrigin,
+    { corpus, language: "en", messages: [{ role: "user", content: "What was the housing made of?" }] });
   assert.deepEqual(first.followUpQuestions, ["What does the “Research” section cover?"]);
   const original = { answer: first.answer, sources: [{ section: "Materials", url: "/work/oak#materials" }] };
-  assert.equal(widgetResponse(original, portfolioOrigin, { corpus, language: "en", question: "What does the research section cover?" }).followUpQuestions, undefined);
+  assert.equal(widgetResponse(original, portfolioOrigin, { corpus, language: "en", messages: [
+    { role: "user", content: "What does the research section cover?" },
+    { role: "assistant", content: research },
+    { role: "user", content: "What was the housing made of?" },
+  ] }).followUpQuestions, undefined);
   const request = { messages: [{ role: "user", content: first.followUpQuestions![0] }], followUpSourceId: first.followUpSourceIds![0] };
   const { followUp } = validateWidgetQuestion(request, corpus);
   assert.ok(followUp);
@@ -167,7 +173,7 @@ test("standalone Hosted follow-ups open the exact public section even with dupli
   assert.throws(() => validateWidgetQuestion(request, { ...corpus, pages: corpus.pages.filter(page => page.url !== "/work/oak") }));
 });
 
-test("the embedded widget sends one question with its portfolio quote or current approved page", async t => {
+test("the embedded widget keeps a scrollable transcript and sends only recent completed turns", { timeout: 60_000 }, async t => {
   let embedUrl = "";
   const research = "The Lantern team tested tactile signs at six libraries.";
   const server = createServer((_request, response) => {
@@ -219,11 +225,12 @@ test("the embedded widget sends one question with its portfolio quote or current
   assert.equal(await panel.$eval("#quote-text", quote => quote.textContent), research);
   assert.equal(await panel.$eval("#question", input => input === document.activeElement), true);
   await page.setViewport({ width: 1280, height: 800 });
-  const send = async () => {
+  const send = async (trigger = 'form button[type="submit"]') => {
+    const replies = await panel.$$eval("#messages .assistant", nodes => nodes.length);
     const sent = page.waitForRequest(request => new URL(request.url()).pathname === "/api/preview" && request.method() === "POST");
-    await panel.click('form button[type="submit"]');
+    await panel.click(trigger);
     const request = await sent;
-    await panel.waitForSelector("#output .assistant");
+    await panel.waitForFunction(count => document.querySelectorAll("#messages .assistant").length === count + 1, {}, replies);
     return request.fetchPostData().then(data => JSON.parse(data!));
   };
   const ask = async (text: string) => {
@@ -242,72 +249,112 @@ test("the embedded widget sends one question with its portfolio quote or current
     messages: [{ role: "user", content: question }],
     selectionContext: { pagePath: "/projects/lantern", sectionId: "case-study", text: research },
   });
+  const lastAnswer = "#messages .assistant:last-child";
   await panel.waitForSelector("#quote", { hidden: true });
-  await panel.waitForSelector(".user #asked-quote", { visible: true });
-  assert.equal(await panel.$eval("#asked-quote-text", quote => quote.textContent), research);
-  assert.equal(await panel.$eval("#output p", answer => answer.textContent), research);
+  await panel.waitForSelector(".user .messageQuote", { visible: true });
+  assert.equal(await panel.$eval(".user .messageQuote span", quote => quote.textContent), research);
+  assert.equal(await panel.$eval(`${lastAnswer} .answer`, answer => answer.textContent), research);
   assert.equal(await panel.$eval(".sources a", link => link.getAttribute("href")), `${origin}/projects/lantern#research`);
 
   await page.evaluate(() => history.pushState(null, "", "/unapproved"));
-  const sentFollowUp = page.waitForRequest(request => new URL(request.url()).pathname === "/api/preview" && request.method() === "POST");
-  await panel.click(".followups button");
-  const followUpRequest = JSON.parse((await (await sentFollowUp).fetchPostData())!);
-  assert.deepEqual(followUpRequest.messages, [{ role: "user", content: "What does the “Materials” section cover?" }]);
+  const materialsQuestion = "What does the “Materials” section cover?";
+  const followUpRequest = await send(".followups button");
+  assert.deepEqual(followUpRequest.messages, [{ role: "user", content: question }, { role: "assistant", content: research },
+    { role: "user", content: materialsQuestion }]);
   assert.match(followUpRequest.followUpSourceId, /^[a-f0-9]{24}$/u);
   assert.equal(followUpRequest.pageContext, undefined);
-  await panel.waitForSelector(`.sources a[href="${origin}/projects/lantern#materials"]`);
-  assert.equal(await panel.$(".followups"), null);
-  await page.evaluate(() => history.pushState(null, "", "/projects/lantern"));
+  assert.ok(await panel.$(`${lastAnswer} .sources a[href="${origin}/projects/lantern#materials"]`));
+  assert.equal(await panel.$(`${lastAnswer} .followups`), null);
 
-  const first = await ask("How was it tested?");
-  assert.deepEqual(first, {
-    messages: [{ role: "user", content: "How was it tested?" }],
-    pageContext: { pathname: "/projects/lantern" },
-  });
-  await panel.waitForSelector("#asked-quote", { hidden: true });
-  assert.equal(await panel.$eval(".sources a", link => link.getAttribute("href")), `${origin}/projects/lantern#research`);
-  assert.equal(await panel.$(".followups"), null);
+  const followUp = await ask(question);
+  assert.equal(followUp.messages.length, 5);
+  assert.equal(followUp.pageContext, undefined);
+  assert.equal(followUp.selectionContext, undefined);
+  assert.equal(await panel.$eval(`${lastAnswer} .sources a`, link => link.getAttribute("href")), `${origin}/projects/lantern#research`);
+  assert.equal(await panel.$(`${lastAnswer} .followups`), null);
+
+  await page.evaluate(() => history.pushState(null, "", "/projects/lantern"));
   await ask("How was it tested in Norway?");
-  assert.match(await panel.$eval("#output p", reply => reply.textContent ?? ""), /does not provide enough information/iu);
-  assert.equal(await panel.$(".sources a"), null);
+  assert.match(await panel.$eval(`${lastAnswer} .answer`, reply => reply.textContent ?? ""), /does not provide enough information/iu);
+  assert.equal(await panel.$(`${lastAnswer} .sources a`), null);
   await ask("Open the demo link");
-  const answerLink = "#output p a";
+  const answerLink = `${lastAnswer} .answer a`;
   assert.equal(await panel.$eval(answerLink, link => link.getAttribute("href")), `${origin}/prototype.pdf`);
   const opened = browser.waitForTarget(target => target.type() === "page" && target.url() === `${origin}/prototype.pdf`);
   await panel.click(answerLink);
   await (await (await opened).page())?.close();
   await page.evaluate(() => history.pushState(null, "", "/projects"));
-  const second = await ask("recycled steel");
-  assert.deepEqual(second, {
-    messages: [{ role: "user", content: "recycled steel" }],
-    pageContext: { pathname: "/projects" },
-  });
-  await page.evaluate(() => history.pushState(null, "", "/unapproved"));
-  assert.deepEqual(await ask("How was it tested?"), { messages: first.messages });
-  assert.match(await panel.$eval("#output p", reply => reply.textContent ?? ""), /which project do you mean/iu);
+  const newPage = await ask("recycled steel");
+  assert.deepEqual(newPage.messages.at(-1), { role: "user", content: "recycled steel" });
+  assert.deepEqual(newPage.pageContext, { pathname: "/projects" });
+  const capped = await ask("What projects are featured here?");
+  assert.equal(capped.messages.length, 11);
+  assert.equal(capped.messages[0].content, materialsQuestion);
+
+  const longQuestion = "Which project should I explore first? " + "界".repeat(275);
+  const longAnswer = "A visible answer with more detail. " + "材".repeat(400);
+  const blockedRequest = Promise.withResolvers<HTTPRequest>();
+  const pendingReply = Promise.withResolvers<void>();
 
   await page.setRequestInterception(true);
-  let responseStatus: number | null = 429;
   page.on("request", async request => {
-    if (new URL(request.url()).pathname === "/api/preview" && request.method() === "POST") {
-      if (responseStatus === null) await request.abort("internetdisconnected");
-      else await request.respond({ status: responseStatus, contentType: "text/plain", body: "Unavailable" });
-    } else await request.continue();
+    if (new URL(request.url()).pathname !== "/api/preview" || request.method() !== "POST") return request.continue();
+    const { messages } = JSON.parse((await request.fetchPostData())!);
+    const content = messages.at(-1).content;
+    if (content === "Temporarily rate limited") return request.respond({ status: 429, body: "Too Many Requests" });
+    if (content === "Access refused") return request.respond({ status: 403, body: "Unavailable" });
+    if (content === "Service unavailable") return request.respond({ status: 503, body: "Unavailable" });
+    if (content === "Connection disconnected") return request.abort("internetdisconnected");
+    if (content === "Pending at reset") {
+      blockedRequest.resolve(request);
+      await pendingReply.promise;
+      return request.respond({ contentType: "application/json", body: JSON.stringify({ answer: "Stale reply" }) }).catch(() => {});
+    }
+    return request.respond({ contentType: "application/json", body: JSON.stringify({ answer: longAnswer }) });
   });
-  await ask("What projects are featured?");
-  assert.equal(await panel.$eval("#output p", reply => reply.textContent), "Too many requests. Please try again later.");
-  responseStatus = 403;
-  await ask("What projects are featured?");
-  assert.match(await panel.$eval("#output p", reply => reply.textContent ?? ""), /chat access was refused/iu);
-  responseStatus = 503;
-  await ask("What projects are featured?");
-  assert.match(await panel.$eval("#output p", reply => reply.textContent ?? ""), /temporarily unavailable/iu);
-  responseStatus = null;
-  await ask("What projects are featured?");
-  assert.match(await panel.$eval("#output p", reply => reply.textContent ?? ""), /check your connection/iu);
+  const longTurn = await ask(longQuestion);
+  assert.equal(longTurn.messages.length, 11);
+  assert.equal(longTurn.messages[0].content, question);
+  assert.ok(longTurn.messages.every(({ content }: { content: string }) => content !== materialsQuestion));
+  assert.equal(longTurn.messages.at(-1).content, longQuestion);
+  assert.equal(await panel.$eval(`${lastAnswer} .answer`, answer => answer.textContent), longAnswer);
+  const limited = await ask("Temporarily rate limited");
+  assert.equal(limited.messages.at(-3).content, longQuestion.slice(0, 240));
+  assert.equal(limited.messages.at(-2).content, longAnswer.slice(0, 240));
+  assert.equal(await panel.$eval(`${lastAnswer} .answer`, reply => reply.textContent), "Too many requests. Please try again later.");
+  for (const [question, error] of [["Access refused", /chat access was refused/i], ["Service unavailable", /temporarily unavailable/i],
+    ["Connection disconnected", /check your connection/i]] as const) {
+    await ask(question);
+    assert.match(await panel.$eval(`${lastAnswer} .answer`, reply => reply.textContent ?? ""), error);
+  }
+  const afterLimit = await ask("Continue with the latest material");
+  assert.deepEqual(afterLimit.messages.slice(0, -1), limited.messages.slice(0, -1));
+  const questionCount = await panel.$$eval("#messages .user", nodes => nodes.length);
+  assert.equal(questionCount, 13);
+  assert.ok(Math.abs(await panel.$eval("#chat-content", el => el.scrollHeight - el.scrollTop - el.clientHeight)) <= 1);
+  await panel.$eval("#chat-content", el => { el.scrollTop = 0; });
+  assert.equal(await panel.$eval("#chat-content", el => el.scrollTop), 0);
+  assert.equal(await panel.$eval("#messages .user:first-child p", el => el.textContent), question);
 
+  await panel.type("#question", "Pending at reset");
+  await panel.click('form button[type="submit"]');
+  const pendingRequest = await blockedRequest.promise;
+  const cancelled = new Promise<void>((resolve, reject) => {
+    const deadline = setTimeout(() => { page.off("requestfailed", onFailure); reject(new Error("The current request was not cancelled")); }, 5_000);
+    function onFailure(request: typeof pendingRequest) {
+      if (request !== pendingRequest) return;
+      clearTimeout(deadline);
+      page.off("requestfailed", onFailure);
+      resolve();
+    }
+    page.on("requestfailed", onFailure);
+  });
   await panel.click("#reset");
+  pendingReply.resolve();
+  await cancelled;
   assert.ok(await panel.waitForSelector("#welcome", { visible: true }));
+  assert.equal(await panel.$$eval("#messages > *", nodes => nodes.length), 0);
+  assert.deepEqual((await ask("New conversation")).messages, [{ role: "user", content: "New conversation" }]);
 
   const interrupted = await browser.newPage();
   await interrupted.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });

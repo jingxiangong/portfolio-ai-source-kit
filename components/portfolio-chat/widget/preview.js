@@ -5,18 +5,21 @@ const form = document.querySelector("form");
 const input = document.querySelector("#question");
 const send = form.querySelector("button");
 const welcome = document.querySelector("#welcome");
+const chatContent = document.querySelector("#chat-content");
 const messages = document.querySelector("#messages");
-const asked = document.querySelector("#asked");
-const askedQuote = document.querySelector("#asked-quote");
-const askedQuoteText = document.querySelector("#asked-quote-text");
-const output = document.querySelector("#output");
 const quotePreview = document.querySelector("#quote");
 const quoteText = document.querySelector("#quote-text");
 const embedded = window.parent !== window;
 const shownFollowUps = new Set();
 const serviceUnavailable = "The assistant is temporarily unavailable. Try again in a moment.";
+const maxHistoryPairs = 5;
+const maxHistoryMessageLength = 240;
+const maxRequestBytes = 16_000;
+const encoder = new TextEncoder();
 let quote = null;
 let pending = null;
+let history = [];
+let followLatest = true;
 
 function currentPage() {
   if (!embedded) return;
@@ -42,12 +45,46 @@ function setQuote(selection) {
   input.placeholder = selection ? "Ask about this quote..." : "Ask about this portfolio...";
 }
 
-function showQuestion(content, selection) {
-  const text = selection?.text ?? "";
-  asked.textContent = content;
-  askedQuote.hidden = !text;
-  askedQuoteText.textContent = text;
-  askedQuoteText.title = text;
+function clipHistoryText(text) {
+  // Avoid sending half of a character at the truncation boundary.
+  return text.trim().slice(0, maxHistoryMessageLength).replace(/[\uD800-\uDBFF]$/u, "").trimEnd();
+}
+
+function encodeRequest(content, selectionContext, pageContext, followUpSourceId) {
+  const request = { messages: [...history, { role: "user", content }], selectionContext, pageContext, followUpSourceId };
+  let encoded = JSON.stringify(request);
+  while (encoder.encode(encoded).byteLength > maxRequestBytes && request.messages.length > 1) {
+    request.messages = request.messages.slice(2);
+    encoded = JSON.stringify(request);
+  }
+  if (encoder.encode(encoded).byteLength <= maxRequestBytes) return encoded;
+}
+
+function scrollToLatest() {
+  if (followLatest) chatContent.scrollTop = chatContent.scrollHeight;
+}
+
+function createQuestion(content, selection) {
+  const question = document.createElement("div");
+  question.className = "user";
+  question.setAttribute("role", "group");
+  question.setAttribute("aria-label", "Your question");
+  if (selection?.text) {
+    const quote = document.createElement("blockquote");
+    quote.className = "messageQuote";
+    const icon = document.createElement("img");
+    icon.src = "/widget/quote.svg";
+    icon.alt = "";
+    const text = document.createElement("span");
+    text.textContent = selection.text;
+    text.title = selection.text;
+    quote.append(icon, text);
+    question.append(quote);
+  }
+  const text = document.createElement("p");
+  text.textContent = content;
+  question.append(text);
+  return question;
 }
 
 function updateSend() {
@@ -81,9 +118,11 @@ function viewSources(sources) {
   return metadata;
 }
 
-function showAnswer(answer, sources = [], questions = [], parts = [answer], excerptFallback = false, followUpSourceIds = []) {
+function showAnswer(status, { answer, sources = [], followUpQuestions = [], answerParts = [answer], excerptFallback = false, followUpSourceIds = [] }) {
   const reply = document.createElement("div");
   reply.className = "assistant";
+  reply.setAttribute("role", "group");
+  reply.setAttribute("aria-label", "Response");
   if (excerptFallback) {
     const notice = document.createElement("p");
     notice.className = "excerptNotice";
@@ -92,7 +131,7 @@ function showAnswer(answer, sources = [], questions = [], parts = [answer], exce
   }
   const text = document.createElement("p");
   text.className = "answer";
-  for (const part of parts) {
+  for (const part of answerParts) {
     if (typeof part === "string") {
       text.append(part);
       continue;
@@ -109,11 +148,11 @@ function showAnswer(answer, sources = [], questions = [], parts = [answer], exce
   reply.append(text);
   const citations = viewSources(sources);
   if (citations) reply.append(citations);
-  if (questions.length) {
+  if (followUpQuestions.length) {
     const followups = document.createElement("div");
     followups.className = "followups";
     followups.setAttribute("aria-label", "Suggested follow-up questions");
-    for (const [index, question] of questions.slice(0, 2).entries()) {
+    for (const [index, question] of followUpQuestions.slice(0, 2).entries()) {
       const sourceId = followUpSourceIds[index];
       if (typeof question !== "string" || !question.trim() || shownFollowUps.has(sourceId || question)) continue;
       shownFollowUps.add(sourceId || question);
@@ -131,7 +170,9 @@ function showAnswer(answer, sources = [], questions = [], parts = [answer], exce
     }
     if (followups.children.length) reply.append(followups);
   }
-  output.replaceChildren(reply);
+  status.replaceWith(reply);
+  scrollToLatest();
+  return text.textContent;
 }
 
 async function ask(value, followUpSourceId) {
@@ -143,39 +184,47 @@ async function ask(value, followUpSourceId) {
   setQuote(null);
   input.value = "";
   updateSend();
-  showQuestion(content, selectionContext);
   welcome.hidden = true;
   messages.hidden = false;
-  document.querySelector("#chat-content").scrollTop = 0;
   const status = document.createElement("p");
   status.className = "thinking";
   status.textContent = "Thinking...";
-  output.replaceChildren(status);
+  messages.append(createQuestion(content, selectionContext), status);
+  followLatest = true;
+  scrollToLatest();
   let receivedReply = false;
   try {
     const pageContext = selectionContext ? undefined : await currentPage();
     if (pending !== request) return;
+    const requestBody = encodeRequest(content, selectionContext, pageContext, followUpSourceId);
+    if (!requestBody) {
+      showAnswer(status, { answer: "This request is too large. Shorten your question or selection and try again." });
+      return;
+    }
     const response = await fetch("/api/preview", {
       method: "POST", headers: { "Content-Type": "application/json" }, signal: request.signal,
       credentials: "same-origin", mode: "same-origin", redirect: "error", referrerPolicy: "strict-origin",
-      body: JSON.stringify({ messages: [{ role: "user", content }], selectionContext, pageContext, followUpSourceId }),
+      body: requestBody,
     });
     receivedReply = true;
     if (pending !== request) return;
     if (!response.ok) {
-      showAnswer(response.status === 400 && followUpSourceId ? "This follow-up is no longer available. Try entering a new question." :
+      const answer = response.status === 400 && followUpSourceId ? "This follow-up is no longer available. Try entering a new question." :
         response.status === 400 && selectionContext ? "This selection could not be verified. Select a shorter passage on the current page." :
         response.status === 400 ? "Enter a question of up to 2,000 characters." :
         response.status === 401 || response.status === 403 ? "Chat access was refused. Reopen the chat from the connected portfolio and try again." :
-        response.status === 429 ? "Too many requests. Please try again later." : serviceUnavailable);
+        response.status === 429 ? "Too many requests. Please try again later." : serviceUnavailable;
+      showAnswer(status, { answer });
       return;
     }
     const result = await response.json();
     if (pending !== request) return;
     if (typeof result.answer !== "string" || !result.answer.trim()) throw new Error("Invalid reply");
-    showAnswer(result.answer, result.sources, result.followUpQuestions, result.answerParts, result.excerptFallback, result.followUpSourceIds);
+    const answer = showAnswer(status, result);
+    history = [...history.slice(-(maxHistoryPairs - 1) * 2), { role: "user", content: clipHistoryText(content) },
+      { role: "assistant", content: clipHistoryText(answer) || clipHistoryText(result.answer) }];
   } catch {
-    if (pending === request) showAnswer(receivedReply ? serviceUnavailable : "The chat could not reach the server. Check your connection and try again.");
+    if (pending === request) showAnswer(status, { answer: receivedReply ? serviceUnavailable : "The chat could not reach the server. Check your connection and try again." });
   } finally {
     if (pending === request) {
       pending = null;
@@ -188,16 +237,20 @@ document.querySelector("#reset").addEventListener("click", () => {
   pending?.abort();
   pending = null;
   shownFollowUps.clear();
+  history = [];
+  followLatest = true;
   setQuote(null);
   input.value = "";
-  showQuestion("");
-  output.replaceChildren();
+  messages.replaceChildren();
   messages.hidden = true;
   welcome.hidden = false;
   updateSend();
   input.focus();
 });
 
+chatContent.addEventListener("scroll", () => {
+  if (chatContent.clientHeight) followLatest = chatContent.scrollHeight - chatContent.scrollTop - chatContent.clientHeight < 48;
+});
 document.querySelector("#remove-quote").addEventListener("click", () => { setQuote(null); input.focus(); });
 for (const suggestion of document.querySelectorAll(".suggestions button")) {
   suggestion.addEventListener("click", () => void ask(suggestion.textContent));
@@ -220,6 +273,7 @@ if (embedded) {
     if (data?.type === "portfolio-ai:layout") {
       body.dataset.layout = data.mobile ? "mobile" : "desktop";
       if (data.focus) document.querySelector(".panel").focus({ preventScroll: true });
+      scrollToLatest();
     }
     if (data?.type === "portfolio-ai:quote" && typeof data.selection?.text === "string") {
       setQuote(data.selection);

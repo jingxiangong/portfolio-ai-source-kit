@@ -69,11 +69,12 @@ async function servePreview(port: number, useModel: boolean) {
       return;
     }
     const origin = `http://${request.headers.host}`;
-    const asset = request.url && assets.get(request.url);
+    const path = request.url?.split("?", 1)[0];
+    const asset = path && assets.get(path);
     if (request.method === "GET" && asset) {
       response.setHeader("Content-Type", asset.type);
-      if (request.url === "/") response.setHeader("Content-Security-Policy", widgetFramePolicy(portfolioOrigin));
-      if (request.url === "/widget/geist.woff2") response.setHeader("Access-Control-Allow-Origin", portfolioOrigin);
+      if (path === "/") response.setHeader("Content-Security-Policy", widgetFramePolicy(portfolioOrigin));
+      if (path === "/widget/geist.woff2") response.setHeader("Access-Control-Allow-Origin", portfolioOrigin);
       response.end(asset.body);
       return;
     }
@@ -105,7 +106,7 @@ async function servePreview(port: number, useModel: boolean) {
       const result = followUp ? widgetFollowUpReply(corpus, followUp) : modelReply
         ? await modelReply(messages, language, quote, { page, signal: controller.signal, timing })
         : await excerptReply(corpus, messages, language, quote, page, timing);
-      sendJson(response, 200, widgetResponse(result, portfolioOrigin, followUp ? undefined : { corpus, language, question: messages.at(-1)!.content }));
+      sendJson(response, 200, widgetResponse(result, portfolioOrigin, followUp ? undefined : { corpus, language, messages }));
     } catch (error) {
       const message = modelReply ? describeModelFailure(error) : "The preview could not look up that question.";
       if (modelReply) console.warn(`Model preview: ${message}`);

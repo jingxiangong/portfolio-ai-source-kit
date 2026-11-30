@@ -123,10 +123,21 @@ export async function withAnonymousPortfolioPage(browser, origin, url, visitPage
     }
     if (renderedPage) {
       await page.waitForFunction(() => {
-        const paragraphs = document.querySelectorAll("main :is(p,li,blockquote,pre,figcaption,dt,dd,tr)");
-        return Array.from(paragraphs).some(element => element.innerText.trim() &&
-          !element.closest('nav,footer,form,[hidden],[inert],[aria-hidden="true" i]') &&
-          element.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }));
+        const excluded = 'nav,[role="navigation"],footer,[role="contentinfo"],button,form,script,style,noscript,template,' +
+          '[hidden],[inert],[aria-hidden="true" i],[data-portfolio-access="protected"],h1,h2,h3,h4,h5,h6,[role="heading"]';
+        const visible = { opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true };
+        const main = [...document.querySelectorAll('main,[role="main"]')].find(element =>
+          !element.closest(excluded) && element.getClientRects().length && element.checkVisibility(visible));
+        if (!main) return false;
+        const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const parent = node.parentElement;
+          if (!node.textContent?.trim() || !parent || parent.closest(excluded) || !parent.checkVisibility(visible)) continue;
+          range.selectNodeContents(node);
+          if (range.getClientRects().length) return true;
+        }
+        return false;
       }, { timeout: options.contentTimeout ?? 10_000 }).catch(error => {
         if (!options.allowEmpty || error?.name !== "TimeoutError") throw error;
       });

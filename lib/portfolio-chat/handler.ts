@@ -15,7 +15,7 @@ import { resolveGuardianReply } from "./guardian";
 import { resolvePublishedLinkReply } from "./link-reply";
 import { verifySelection } from "./selection";
 import { b2PublicCorpus, parsePageContext } from "./b2";
-import { excerptFromPack, generateAnswer, prepareAnswer, SelectionUnavailable } from "./answer-engine";
+import { excerptFromPack, generateAnswer, prepareAnswer } from "./answer-engine";
 import { RequestTiming } from "./timing";
 import { readPortfolioRequest } from "./request-body";
 import { createRequestLimiter } from "./request-limits";
@@ -98,7 +98,7 @@ export function createPortfolioChatHandler(config: PortfolioChatConfig) {
       const language = config.supportedLanguages?.length && !config.supportedLanguages.includes(detected) ? (page?.lang ?? config.supportedLanguages[0]) : detected;
       let selection: ReturnType<typeof verifySelection> | undefined;
       try { if (selectionContext !== undefined) selection = verifySelection(selectionContext, safeCorpus, page); } catch { return Response.json({ error: "Invalid selection" }, { status: 400, headers }); }
-      const link = !selection && resolvePublishedLinkReply(safeCorpus, messages.at(-1)!.content, language, { config, page });
+      const link = !selection && resolvePublishedLinkReply(safeCorpus, messages.at(-1)!.content, language, { config, page, messages });
       if (link) {
         category = link.sources.some(source => source.projectId) ? "project" : "about";
         await log("answered");
@@ -140,8 +140,7 @@ export function createPortfolioChatHandler(config: PortfolioChatConfig) {
       const result = await generateAnswer(input, pack, configured, process.env.QWEN_JSON_MODE?.trim() === "object", request.signal, usage => { recordedUsage = usage; });
       await log(result.answer.insufficient ? "insufficient" : "answered", recordedUsage);
       return Response.json({ ...result.answer, evidence, usage: { ...result.usage, latencyMs: latencyMs() } }, { headers });
-  } catch (error) {
-    if (error instanceof SelectionUnavailable) return Response.json({ error: "Selection unavailable" }, { status: 400, headers });
+  } catch {
     await log("error", recordedUsage);
     return Response.json({ error: "Unable to produce a validated answer" }, { status: 502, headers });
   }

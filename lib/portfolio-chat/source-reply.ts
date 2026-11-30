@@ -1,27 +1,20 @@
 import type { PortfolioChunk, PortfolioCorpus } from "../portfolio-knowledge";
 import { answerLinkParts } from "./answer-markdown";
-import { buildB2Pack, parsePageContext, startingProjectReply } from "./b2";
+import { parsePageContext, startingProjectReply } from "./b2";
 import { excerptFromPack, generateAnswer, prepareAnswer } from "./answer-engine";
 import { validateAnswer, validateMessages, type ChatMessage } from "./core";
 import { defaultPortfolioChatConfig } from "./engine-config";
+import { canSuggestSource, relatedFollowUpSections } from "./followups";
 import { resolvePublishedLinkReply } from "./link-reply";
 import { resolveGuardianReply } from "./guardian";
 import { GenerationError } from "./generation";
 import type { ResponseLanguage } from "./language";
 import { configureModel } from "./provider";
-import { isSubstantivePassage } from "./retrieval";
 import { verifySelection } from "./selection";
 import type { RequestTiming } from "./timing";
 
 type VerifiedQuote = ReturnType<typeof verifySelection>;
 type PageContext = ReturnType<typeof parsePageContext>;
-
-function canSuggestSource(chunk: PortfolioChunk, corpus: PortfolioCorpus) {
-  return chunk.accessLevel === "public" && chunk.buildVersion === corpus.contentHash &&
-    corpus.pages.some(page => page.url === chunk.sourceUrl.split("#")[0]) &&
-    isSubstantivePassage(chunk) && chunk.sectionTitle.length >= 3 && chunk.sectionTitle.length <= 100 &&
-    !/[<>\r\n]|https?:\/\//iu.test(chunk.sectionTitle);
-}
 
 function widgetFollowUpQuestion(chunk: PortfolioChunk, language: ResponseLanguage) {
   const section = chunk.sectionTitle;
@@ -49,8 +42,8 @@ export function widgetFollowUpReply(corpus: PortfolioCorpus, chunk: PortfolioChu
   return { ...answer, answer: chunk.content.slice(chunk.content.indexOf("\n") + 1), insufficient: false };
 }
 
-export function widgetResponse(result: { answer: string; sources: ReadonlyArray<{ section: string; url: string }>; followUpQuestions?: string[]; excerptFallback?: true }, origin: string,
-  context?: { corpus: PortfolioCorpus; language: ResponseLanguage; question?: string }) {
+export function widgetResponse(result: { answer: string; sources: ReadonlyArray<{ id?: string; section: string; url: string }>; followUpQuestions?: string[]; excerptFallback?: true }, origin: string,
+  context?: { corpus: PortfolioCorpus; language: ResponseLanguage; messages: readonly ChatMessage[]; config?: typeof defaultPortfolioChatConfig }) {
   const answerParts = answerLinkParts(result.answer, origin);
   // Open widgets can keep using their original script after the server restarts.
   const answer = answerParts?.map(part => {
@@ -61,23 +54,10 @@ export function widgetResponse(result: { answer: string; sources: ReadonlyArray<
   let followUps = result.followUpQuestions;
   const followUpSourceIds: string[] = [];
   if (context) {
-    const questionKey = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-    const suggested = new Set([questionKey(context.question ?? "")]);
-    const pages = new Set(result.sources.map(source => source.url.split("#")[0]));
-    const sections = new Set(result.sources.map(source => questionKey(source.section)));
     followUps = [];
-    if (pages.size === 1) for (const chunk of context.corpus.chunks) {
-      if (!pages.has(chunk.sourceUrl.split("#")[0])) continue;
-      const section = questionKey(chunk.sectionTitle);
-      if (!section || sections.has(section) || !canSuggestSource(chunk, context.corpus)) continue;
-      const followUp = widgetFollowUpQuestion(chunk, context.language);
-      const key = questionKey(followUp);
-      if (suggested.has(key)) continue;
-      sections.add(section);
-      suggested.add(key);
-      followUps.push(followUp);
+    for (const chunk of relatedFollowUpSections(context.corpus, result.sources, context.messages, context.language, context.config)) {
+      followUps.push(widgetFollowUpQuestion(chunk, context.language));
       followUpSourceIds.push(chunk.chunkId);
-      if (followUps.length === 2) break;
     }
   }
   return {
@@ -93,15 +73,19 @@ export function widgetResponse(result: { answer: string; sources: ReadonlyArray<
 export function validateWidgetQuestion(body: unknown, corpus: PortfolioCorpus) {
   const input = body as { messages?: unknown; pageContext?: unknown; selectionContext?: unknown; followUpSourceId?: unknown } | null;
   const messages = validateMessages(input?.messages);
+  // At most five completed turns, with a short preview of each message.
+  const history = messages.slice(0, -1);
+  if (history.length > 10 || history.some(message => message.content.length > 240)) throw new Error("Invalid conversation history");
   const page = parsePageContext(input?.pageContext, corpus);
   if (input?.followUpSourceId !== undefined) {
     const id = input.followUpSourceId;
-    if (typeof id !== "string" || !/^[a-f0-9]{24}$/u.test(id) || messages.length !== 1 || input.selectionContext !== undefined) throw new Error("Invalid follow-up");
+    if (typeof id !== "string" || !/^[a-f0-9]{24}$/u.test(id) || input.selectionContext !== undefined) throw new Error("Invalid follow-up");
     const chunk = corpus.chunks.find(candidate => candidate.chunkId === id);
     const languages = ["en", "zh", "ja"] as const;
+    const latestQuestion = messages.at(-1)!.content;
     // An open widget may still hold a suggestion from the previous deployment.
     if (!chunk || !canSuggestSource(chunk, corpus) || !languages.some(language =>
-      widgetFollowUpQuestion(chunk, language) === messages[0].content || previousWidgetFollowUpQuestion(chunk, language) === messages[0].content)) {
+      widgetFollowUpQuestion(chunk, language) === latestQuestion || previousWidgetFollowUpQuestion(chunk, language) === latestQuestion)) {
       throw new Error("Invalid follow-up");
     }
     return { messages, page, quote: undefined, followUp: chunk };
@@ -122,12 +106,13 @@ const generationFallbackReasons = {
   json: "model_format", schema: "model_format", empty: "model_format",
 } as const;
 
-function directWidgetReply(corpus: PortfolioCorpus, question: string, language: ResponseLanguage,
-  quote?: VerifiedQuote, page?: PageContext) {
+function directWidgetReply(corpus: PortfolioCorpus, messages: ChatMessage[], language: ResponseLanguage,
+  quote: VerifiedQuote | undefined, page: PageContext | undefined, config: typeof defaultPortfolioChatConfig) {
+  const question = messages.at(-1)!.content;
   const guardian = resolveGuardianReply(question, language);
   if (guardian) return { answer: guardian.answer, sources: [], recommendations: [], insufficient: guardian.insufficient ?? true };
   if (quote) return null;
-  return resolvePublishedLinkReply(corpus, question, language, { page }) ?? startingProjectReply(corpus, question, language);
+  return resolvePublishedLinkReply(corpus, question, language, { config, page, messages }) ?? startingProjectReply(corpus, question, language);
 }
 
 export function createModelReply(corpus: PortfolioCorpus, env: Record<string, string | undefined> = process.env, config = defaultPortfolioChatConfig) {
@@ -137,12 +122,12 @@ export function createModelReply(corpus: PortfolioCorpus, env: Record<string, st
 
   return async (messages: ChatMessage[], language: ResponseLanguage, quote?: VerifiedQuote,
     options: { page?: PageContext; signal?: AbortSignal; reserve?: () => Promise<boolean>; fallbackToExcerpt?: boolean; timing?: RequestTiming } = {}) => {
-    const direct = directWidgetReply(corpus, messages.at(-1)!.content, language, quote, options.page);
+    const direct = directWidgetReply(corpus, messages, language, quote, options.page, config);
     if (direct) {
       options.timing?.answer("direct");
       return direct;
     }
-    const input = { corpus, messages, language, config, page: options.page, selection: quote, allowUnstructuredCatalog: true, timing: options.timing };
+    const input = { corpus, messages, language, config, page: options.page, selection: quote, allowUnstructuredCatalog: true, historyForResolutionOnly: true, timing: options.timing };
     const { pack, answer } = await prepareAnswer(input);
     if (answer) {
       options.timing?.answer("direct");
@@ -172,13 +157,13 @@ export function createModelReply(corpus: PortfolioCorpus, env: Record<string, st
 
 export async function excerptReply(corpus: PortfolioCorpus, messages: ChatMessage[], language: ResponseLanguage,
   quote?: VerifiedQuote, page?: PageContext, timing?: RequestTiming, config = defaultPortfolioChatConfig) {
-  const direct = directWidgetReply(corpus, messages.at(-1)!.content, language, quote, page);
+  const direct = directWidgetReply(corpus, messages, language, quote, page, config);
   if (direct) {
     timing?.answer("direct");
     return direct;
   }
-  const pack = await buildB2Pack(corpus, messages, page ?? null, language, quote?.chunk, timing?.record.bind(timing), config, true);
-  const answer = excerptFromPack({ corpus, messages, language, config, page, selection: quote }, pack);
+  const input = { corpus, messages, language, config, page, selection: quote, timing, allowUnstructuredCatalog: true };
+  const { pack, answer } = await prepareAnswer(input);
   timing?.answer("excerpt");
-  return answer;
+  return answer ?? excerptFromPack(input, pack);
 }

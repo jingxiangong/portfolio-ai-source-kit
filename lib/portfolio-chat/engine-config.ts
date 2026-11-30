@@ -44,8 +44,9 @@ export function isInternalSource(url: string): boolean {
 }
 
 export function projectPath(corpus: PortfolioCorpus, config: PortfolioChatConfig, id: string, language?: ResponseLanguage) {
-  const page = corpus.caseStudies.find(project => project.projectId === id && project.language === language) ??
-    corpus.caseStudies.find(project => project.projectId === id);
+  const pages = [...corpus.caseStudies, ...corpus.pages.filter(page => page.kind === "project-detail")];
+  const page = pages.find(project => project.projectId === id && project.language === language) ??
+    pages.find(project => project.projectId === id);
   return page ? sourcePath(page.url) : config.caseStudyPath?.(id);
 }
 

@@ -195,6 +195,14 @@ function askConversation(base: string, messages: Array<{role: "user"|"assistant"
   });
 }
 
+function askSelection(base: string, text: string) {
+  return fetch(base + "/api/preview", { method: "POST", signal: AbortSignal.timeout(20_000),
+    headers: { "Content-Type": "application/json", Origin: base, "Sec-Fetch-Site": "same-origin" },
+    body: JSON.stringify({ messages: [{ role: "user", content: "What does this selection describe?" }],
+      selectionContext: { pagePath: "/work/lantern", text } }),
+  });
+}
+
 async function waitForQuestionLogs(calls: () => Promise<string[]>, expected: number) {
   for (let attempt = 0; attempt < 50; attempt++) {
     const traffic = await calls();
@@ -489,6 +497,19 @@ try {
     assert.deepEqual(await result.json(), {
       answer: article, sources: [{ section: "Research", href: origin + "/work/lantern#research" }],
     });
+    const lowInformation = await askSelection(base, "Research");
+    assert.equal(lowInformation.status, 200);
+    const insufficient = await lowInformation.json();
+    assert.match(insufficient.answer, /does not provide enough information/u);
+    assert.deepEqual(insufficient.sources, []);
+    assert.equal((await askSelection(base, "An unpublished summary.")).status, 400);
+    const continued = await askConversation(base, [
+      { role: "user", content: "Tell me about Lantern" },
+      { role: "assistant", content: article },
+      { role: "user", content: "How was it tested?" },
+    ]);
+    assert.equal(continued.status, 200);
+    assert.deepEqual((await continued.json()).sources, [{ section: "Research", href: origin + "/work/lantern#research" }]);
     assert.deepEqual(await calls(), []);
   });
   await withHosted({ model: "1", retrieval: "keyword", firewall: "ready" }, async (base, calls) => {

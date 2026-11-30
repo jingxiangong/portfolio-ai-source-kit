@@ -450,7 +450,7 @@ test("hybrid preserves exact terms and verified selections", async () => {
   const selection = verifySelection({pagePath:"/garden",sectionId:"herbs",text:"mint and basil"},corpus,parsePageContext({pathname:"/garden",lang:"en"},corpus));
   const selectedAnswer = await prepareAnswer({corpus,messages:question("What is it?"),language:"en",selection});
   assert.equal(selectedAnswer.answer?.clarification, undefined);
-  assert.ok(selectedAnswer.pack.entries.some(entry => entry.chunk.chunkId === selection.chunk.chunkId));
+  assert.ok(selectedAnswer.pack.entries.some(entry => entry.chunk === selection.chunks[0]));
 });
 
 test("context carries one topic, resolves comparisons and resets on a named project switch", async () => {
