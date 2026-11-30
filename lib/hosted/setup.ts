@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { HostedModelStatus } from "./runtime";
 
 type SetupStatus = {
   deploymentOrigin: string;
@@ -8,8 +9,24 @@ type SetupStatus = {
   snapshotBytes: number;
   builtAt?: string;
   retrieval: "keyword" | "hybrid";
-  modelEnabled: boolean;
+  modelStatus: HostedModelStatus;
 };
+
+const modelGuide = "https://github.com/vincentlow02/portfolio-ai-source-kit/blob/main/docs/security.md#vercel-hobby-model-deployment";
+const modelPresentation = {
+  off: {
+    label: "Off",
+    explanation: "Model generation is disabled. The assistant answers with excerpts.",
+  },
+  "not-configured": {
+    label: "Not configured",
+    explanation: "Model generation is requested, but its runtime configuration is incomplete or unavailable in this environment.",
+  },
+  configured: {
+    label: "Configured",
+    explanation: "The runtime model configuration is available. Generated replies depend on quota and provider availability.",
+  },
+} satisfies Record<HostedModelStatus, { label: string; explanation: string }>;
 
 const styles = `
   :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #252631; background: #f7f8fc; }
@@ -103,6 +120,7 @@ function readyView(status: SetupStatus) {
   const updated = status.builtAt
     ? `<time datetime="${status.builtAt}">${utcDateTime.format(Date.parse(status.builtAt))} UTC</time>`
     : "Unavailable";
+  const model = modelPresentation[status.modelStatus];
   return `
     <div class="intro">
       <div>
@@ -114,8 +132,9 @@ function readyView(status: SetupStatus) {
     <dl class="metrics">
       <div><dt>Sources</dt><dd>${localeNumber.format(status.paths.length)}</dd></div>
       <div><dt>Retrieval</dt><dd>${status.retrieval === "hybrid" ? "Hybrid" : "Keyword"}</dd></div>
-      <div><dt>Model</dt><dd>${status.modelEnabled ? "On" : "Off"}</dd></div>
+      <div><dt>Model</dt><dd>${model.label}</dd></div>
     </dl>
+    <p class="label">${model.explanation} <a href="${modelGuide}">Model configuration guide</a></p>
     <section aria-labelledby="connect-title">
       <h2 id="connect-title">Connect your portfolio</h2>
       <p>Add this script to the site’s custom code or just before the closing <code>&lt;/body&gt;</code> tag.</p>

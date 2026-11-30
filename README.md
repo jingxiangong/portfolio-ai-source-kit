@@ -32,7 +32,9 @@ You need a published HTTPS portfolio that allows custom scripts and embedded fra
 
 ### Optional model replies
 
-Use a deployment that separates source capture from runtime credentials. Choose a provider in your production assistant's server environment. Configure a model quota and a provider-side spending limit before setting `PORTFOLIO_HOSTED_MODEL=1`. [Credential isolation](docs/security.md#isolate-builds-and-runtime-credentials) · [Environment template](.env.example)
+Use a deployment that separates source capture from runtime credentials. On Vercel Hobby, pass provider and quota credentials only to the production runtime using the Vercel CLI workflow. Configure a model quota and a provider-side spending limit before setting `PORTFOLIO_HOSTED_MODEL=1`. [Vercel Hobby model deployment](docs/security.md#vercel-hobby-model-deployment) · [Environment template](.env.example)
+
+The **Model** indicator on `/setup` shows **Off** when generation is disabled, **Not configured** when requested configuration is incomplete or unavailable in the current environment, or **Configured** when the runtime can configure a model. The indicator uses local configuration only. Quota and provider availability still apply when answering a question.
 
 | Provider | Configuration |
 | --- | --- |

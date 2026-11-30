@@ -27,12 +27,12 @@ const setupHeaders = {
 async function serveHostedSetup(request: Request) {
   try {
     const deploymentOrigin = setupDeploymentOrigin(request);
-    const { origin, corpus, model, retrieval, snapshotBytes, builtAt } = await getHostedAssistant();
+    const { origin, corpus, modelStatus, retrieval, snapshotBytes, builtAt } = await getHostedAssistant();
     const status = {
       deploymentOrigin, origin, snapshotBytes, retrieval, builtAt,
       paths: corpus.pages.map(page => page.url),
       passages: corpus.chunks.length,
-      modelEnabled: Boolean(model),
+      modelStatus,
     };
     return new Response(renderSetup(status), { headers: setupHeaders });
   } catch {

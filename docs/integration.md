@@ -150,6 +150,8 @@ Vercel Hobby is for personal, non-commercial use. For commercial portfolios, cho
 
 For a source ZIP, commit the extracted release to a repository under your personal Git account. Use the Git author identity linked to your Vercel Hobby account, such as your GitHub-provided noreply address. [Git deployment rules](https://vercel.com/docs/git#using-hobby-teams)
 
+For optional generation, separate the capture build from model and quota credentials using the production runtime deployment workflow. [Vercel Hobby model deployment](security.md#vercel-hobby-model-deployment)
+
 Track Function CPU time, provisioned memory, and invocations in Vercel Usage. Review the plan's current limits before adding many pages or switching to Hybrid. The Hosted integration test prints an estimate based on the local Next.js trace. For the deployed bundle, set `VERCEL_ANALYZE_BUILD_OUTPUT=1` on a test build to see its size and largest files. [Function usage](https://vercel.com/docs/functions/usage-and-pricing) · [Function bundle limits](https://vercel.com/docs/functions/limitations#bundle-size-limits)
 
 For automatic knowledge refreshes, trigger a build after an approved page changes. Review the plan's build concurrency and duration limits. [Vercel build limits](https://vercel.com/docs/limits) · [Automatic knowledge refresh](#automatic-knowledge-refresh)

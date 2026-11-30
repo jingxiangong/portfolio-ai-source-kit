@@ -10,6 +10,8 @@ import { defaultPortfolioChatConfig } from "../portfolio-chat/engine-config";
 import { createModelReply } from "../portfolio-chat/source-reply";
 import { productionServicesAllowed } from "../portfolio-chat/runtime-policy";
 
+export type HostedModelStatus = "off" | "not-configured" | "configured";
+
 async function loadHostedAssistant() {
   if (process.env.PORTFOLIO_HOSTED_ENABLED === "0") throw new Error("The Hosted assistant is disabled");
   const artifact = join(process.cwd(), ".portfolio-knowledge", "hosted.json");
@@ -28,17 +30,19 @@ async function loadHostedAssistant() {
 
   const retrieval = retrievalMode(process.env, "keyword");
   const config = { ...defaultPortfolioChatConfig, retrievalMode: retrieval };
+  const modelRequested = process.env.PORTFOLIO_HOSTED_MODEL === "1";
   let model;
-  if (process.env.PORTFOLIO_HOSTED_MODEL === "1" && productionServicesAllowed(process.env)) {
+  if (modelRequested && productionServicesAllowed(process.env)) {
     try {
       model = createModelReply(corpus, { ...process.env, QWEN_JSON_MODE: process.env.QWEN_JSON_MODE ?? "object" }, config);
     } catch {
       console.warn("Portfolio AI will use excerpts. Check the hosted model configuration.");
     }
   }
+  const modelStatus: HostedModelStatus = model ? "configured" : modelRequested ? "not-configured" : "off";
   const builtAt = typeof stored.builtAt === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(stored.builtAt) &&
     Number.isFinite(Date.parse(stored.builtAt)) ? stored.builtAt : undefined;
-  return { origin, corpus, config, retrieval, model, snapshotBytes: snapshot.byteLength, builtAt };
+  return { origin, corpus, config, retrieval, model, modelStatus, snapshotBytes: snapshot.byteLength, builtAt };
 }
 
 let assistant: ReturnType<typeof loadHostedAssistant> | undefined;

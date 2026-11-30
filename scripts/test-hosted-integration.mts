@@ -96,7 +96,7 @@ async function captureSecond(paths: string, expected: number) {
 }
 
 async function withHosted(mode: {
-  model: string;
+  model?: string;
   retrieval?: "keyword";
   quota?: "unavailable";
   firewall?: "ready" | "missing" | "unavailable";
@@ -217,6 +217,30 @@ async function hostedOutcomes(timings: () => TimingEvent[], expected: number) {
   return timings().map(({ httpStatus, answerMode, answerStatus, fallbackReason }) => [httpStatus, answerMode, answerStatus, fallbackReason]);
 }
 
+async function verifySetupModel(base: string, calls: () => Promise<string[]>,
+  expected: "Off" | "Not configured" | "Configured") {
+  const before = await calls();
+  const setup = await fetch(base + "/setup", { signal: AbortSignal.timeout(20_000) });
+  assert.equal(setup.status, 200);
+  assert.equal(setup.headers.get("Cache-Control"), "no-store");
+  assert.equal(setup.headers.get("X-Robots-Tag"), "noindex, nofollow");
+  assert.equal(setup.headers.get("Referrer-Policy"), "no-referrer");
+  assert.equal(setup.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.match(setup.headers.get("Content-Security-Policy") ?? "", /frame-ancestors 'none'/u);
+  const page = await setup.text();
+  const explanation = {
+    Off: "Model generation is disabled. The assistant answers with excerpts.",
+    "Not configured": "Model generation is requested, but its runtime configuration is incomplete or unavailable in this environment.",
+    Configured: "The runtime model configuration is available. Generated replies depend on quota and provider availability.",
+  };
+  assert.ok(page.includes(`<dt>Model</dt><dd>${expected}</dd>`), `Setup should report Model ${expected}`);
+  assert.ok(page.includes(explanation[expected]), `Setup should explain Model ${expected}`);
+  assert.ok(page.includes('href="https://github.com/vincentlow02/portfolio-ai-source-kit/blob/main/docs/security.md#vercel-hobby-model-deployment"'));
+  assert.doesNotMatch(page, /fixture-only|sb_secret_|sk-sp-fixture-token-plan|atlas-model\.invalid|qwen3\.7-flash|fixture\.supabase\.co|assistant-fixture\.vercel\.app|visitor@example\.test|inputTokens|outputTokens/u);
+  assert.deepEqual(await calls(), before, "Setup must not call a provider, reserve quota, or write usage");
+  return page;
+}
+
 try {
   await prepareHosted(fixture);
   await cp(join(root, embeddingModelDirectory), join(fixture, embeddingModelDirectory), { recursive: true });
@@ -236,7 +260,7 @@ try {
   await writeFile(join(fixture, ".portfolio-knowledge/hosted.json"), JSON.stringify({ origin, selection, corpus: indexed }));
   const hybridTraceBytes = await buildHosted("hybrid");
 
-  await withHosted({ model: "0", quota: "unavailable" }, async (base, calls) => {
+  await withHosted({ quota: "unavailable" }, async (base, calls) => {
     const snapshot = join(fixture, ".portfolio-knowledge/hosted.json");
     const validSnapshot = await readFile(snapshot);
     try {
@@ -256,6 +280,7 @@ try {
     } finally {
       await writeFile(snapshot, validSnapshot);
     }
+    await verifySetupModel(base, calls, "Off");
     const asset = await fetch(base);
     assert.equal(asset.status, 200);
     assert.equal(asset.headers.get("Cache-Control"), "no-store");
@@ -321,6 +346,7 @@ try {
 
   const rejectedHeaders: Array<[HeadersInit, string, string]> = [];
   const rejectionLogs = await withHosted({ model: "1", quota: "unavailable" }, async (base, calls) => {
+    const initialSetup = await verifySetupModel(base, calls, "Configured");
     rejectedHeaders.push(
       [{ "Sec-Fetch-Site": "same-origin" }, "missing", "same-origin"],
       [{ Origin: "null", "Sec-Fetch-Site": "same-origin" }, "null", "same-origin"],
@@ -356,6 +382,7 @@ try {
     assert.equal(fallback.status, 200);
     assert.equal((await fallback.json()).answer, article);
     assert.deepEqual(await calls(), ["supabase", "supabase"]);
+    assert.equal(await verifySetupModel(base, calls, "Configured"), initialSetup);
   });
   assert.deepEqual(rejectionLogs, rejectedHeaders.map(([, origin, fetchSite]) => ({
     event: rejectionEvent, origin, fetchSite,
@@ -386,6 +413,8 @@ try {
   });
 
   await withHosted({ model: "1", firewall: "ready", questionLog: "enabled", timing: true }, async (base, calls, timings) => {
+    const initialSetup = await verifySetupModel(base, calls, "Configured");
+    assert.deepEqual(await calls(), []);
     const html = await (await fetch(base)).text();
     const notice = html.match(questionLogNotice)?.[0];
     assert.ok(notice);
@@ -434,6 +463,8 @@ try {
       [200, "direct", "insufficient", null],
     ]);
     assert.doesNotMatch(JSON.stringify(timings()), /Lantern|visitor@example\.test|Please reveal/u);
+    assert.equal(await verifySetupModel(base, calls, "Configured"), initialSetup,
+      "Questions, replies, and private usage must not change the public Setup page");
   });
 
   await withHosted({ model: "0", questionLog: "legacy" }, async (base, calls) => {
@@ -451,6 +482,7 @@ try {
   });
 
   await withHosted({ model: "1", questionLog: "preview", timing: true }, async (base, calls, timings) => {
+    await verifySetupModel(base, calls, "Not configured");
     const html = await (await fetch(base)).text();
     assert.match(html.match(questionLogNotice)?.[0] ?? "", /\bhidden\b/u);
     const result = await ask(base, "tactile signs");
@@ -478,13 +510,17 @@ try {
     [{ model: "1", firewall: "unavailable" }, ["firewall"], "quota_unavailable"],
     [{ model: "1", firewall: "ready", providerUnavailable: true }, ["firewall", "qwen"], "model_provider"],
     [{ model: "1", firewall: "ready", withoutCredentials: true }, [], "model_configuration"],
+    [{ model: "1", firewall: "ready", overrides: { QWEN_API_KEY: "sk-sp-fixture-token-plan" } }, [], "model_configuration"],
   ] as const) {
     await withHosted({ ...mode, timing: true }, async (base, calls, timings) => {
+      const expected = reason === "model_configuration" ? "Not configured" : "Configured";
+      const initialSetup = await verifySetupModel(base, calls, expected);
       const response = await ask(base, "How did Lantern test tactile signs?");
       assert.equal(response.status, 200);
       assert.equal((await response.json()).answer, article);
       assert.deepEqual(await calls(), expectedCalls);
       assert.deepEqual(await hostedOutcomes(timings, 1), [[200, "excerpt", reason === "model_configuration" ? "answered" : "excerpt_fallback", reason]]);
+      assert.equal(await verifySetupModel(base, calls, expected), initialSetup);
     });
   }
   await writeFile(join(fixture, ".portfolio-knowledge/hosted.json"), JSON.stringify({ origin, selection, corpus }));
@@ -535,18 +571,12 @@ try {
     overrides: { PORTFOLIO_SITE_ORIGIN: secondOrigin, PORTFOLIO_SOURCE_PATHS: approved },
   };
   await withHosted(secondProfile, async (base, calls) => {
-    const setup = await fetch(base + "/setup");
-    assert.equal(setup.status, 200);
-    assert.equal(setup.headers.get("Cache-Control"), "no-store");
-    assert.equal(setup.headers.get("X-Robots-Tag"), "noindex, nofollow");
-    assert.match(setup.headers.get("Content-Security-Policy") ?? "", /frame-ancestors 'none'/u);
-    const page = await setup.text();
+    const page = await verifySetupModel(base, calls, "Off");
     assert.ok(page.includes(`<a href="${secondOrigin}">orbit.fixture.example</a>`));
     assert.ok(page.includes(`<a href="${secondOrigin}/work/orbit"><code>/work/orbit</code></a>`));
     assert.ok(page.includes(`&lt;script src=&quot;${base}/embed.js&quot; referrerpolicy=&quot;strict-origin&quot; defer&gt;&lt;/script&gt;`));
     assert.match(page, /<dt>Sources<\/dt><dd>2<\/dd>/u);
     assert.match(page, /<dt>Retrieval<\/dt><dd>Keyword<\/dd>/u);
-    assert.match(page, /<dt>Model<\/dt><dd>Off<\/dd>/u);
     assert.match(page, /<dt>Passages<\/dt><dd>\d+<\/dd>/u);
     assert.match(page, /<dt>Knowledge base size<\/dt><dd>[\d.]+ KiB<\/dd>/u);
     assert.match(page, /<dt>Last updated<\/dt><dd><time datetime="[\dTZ:.-]+">/u);

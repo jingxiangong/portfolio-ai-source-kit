@@ -10,7 +10,38 @@ Keep production model keys, database keys and assistant tokens in the runtime on
 
 Source capture launches Chromium with a restricted environment. Local and containerized installs use Chrome's sandbox and should run as an unprivileged user. The supplied Vercel Linux browser runs within the platform's build environment without Chrome's own sandbox. This browser path refuses assistant, model and database credentials in its environment or standard build env files. Use the standard Vercel Git build for excerpts. Use a deployment with separate build and runtime credentials for optional model calls or stored questions. Approve only the public pages you control. [Puppeteer sandbox setup](https://pptr.dev/troubleshooting#setting-up-chrome-linux-sandbox)
 
-Keep production secrets scoped to Production. Enable Vercel System Environment Variables so the application can identify the deployment environment. Only a verified Vercel production environment can enable external services. Preview returns excerpts and disables persistence even if the opt-in flags and keys are inherited. Use Deployment Protection for private previews. [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables)
+Keep production secrets scoped to the production runtime. Enable Vercel System Environment Variables so the application can identify the deployment environment. Only a verified Vercel production environment can enable external services. Preview returns excerpts and disables persistence even if the opt-in flags and keys are inherited. Use Deployment Protection for private previews. [Vercel system variables](https://vercel.com/docs/environment-variables/system-environment-variables)
+
+### Vercel Hobby model deployment
+
+Use a Vercel Hobby project for eligible personal, non-commercial use. Start with an excerpt deployment to verify the public source capture and citations. Enable access to System Environment Variables in the project settings. Keep the edge per-IP limit on the chat route and use Supabase for model quota if your plan has one rate-limit rule. Configure the quota and provider spending controls before enabling generation. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Public chat limits](#limit-public-chat-requests) · [Quota and provider setup](#protect-requests-and-model-spending)
+
+1. Link a clean checkout to the assistant's Vercel project. Keep model keys, database keys and assistant tokens out of project or team variables inherited by the build and out of build env files. Vercel's Production variable scope selects the deployment environment. Project variables can still reach both the build and functions, including write-only Secret variables and legacy Sensitive variables. [Vercel project linking](https://vercel.com/docs/cli/link) · [Vercel environment variables](https://vercel.com/docs/environment-variables) · [Vercel Secret variables](https://vercel.com/docs/environment-variables/sensitive-environment-variables)
+2. Use a trusted terminal or deployment job. Load credentials into that process from your secret store with command tracing disabled. The CLI reads a named `--env` argument from the invoking process without placing its value in the command line. Pass the public portfolio origin and any optional source selection or retrieval settings to both build and runtime. Pass runtime flags, provider credentials and quota settings only with `--env`. [Vercel deployment flags](https://vercel.com/docs/cli/deploy#env)
+
+   This example uses OpenAI and Supabase quota. Supply the named values in the deployment process before running it.
+
+   ```sh
+   vercel deploy --prod \
+     --build-env PORTFOLIO_SITE_ORIGIN \
+     --env PORTFOLIO_SITE_ORIGIN \
+     --env PORTFOLIO_HOSTED_MODEL=1 \
+     --env PORTFOLIO_AI_PROVIDER=openai \
+     --env OPENAI_API_KEY \
+     --env PORTFOLIO_AI_QUOTA_SUPABASE_URL \
+     --env PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY \
+     --env PORTFOLIO_AI_QUOTA_PER_MINUTE \
+     --env PORTFOLIO_AI_QUOTA_PER_DAY \
+     --env PORTFOLIO_AI_DAILY_BUDGET_USD \
+     --env PORTFOLIO_AI_INPUT_USD_PER_MILLION \
+     --env PORTFOLIO_AI_OUTPUT_USD_PER_MILLION
+   ```
+
+3. Check the deployment's build log for successful public source capture. If the build rejects credentials, review the inherited build settings and env files before retrying. Then open `/setup` on the new production deployment and look for **Configured**. The page checks local runtime configuration without testing quota, key validity or provider health. Limits and excerpt fallback still apply to chat requests. [Verify optional model replies](evaluation.md#verify-optional-model-replies)
+
+To check the production-target deployment before switching domains, add `--skip-domain` to the deploy command and open `/setup` on the generated URL. Promote the deployment after verification. [Staged production deployment](https://vercel.com/docs/cli/deploy#skip-domain)
+
+For this workflow, use the same runtime-only deployment command when releasing updates or refreshing knowledge. The runtime flags apply to that deployment. Ordinary Git and Deploy Hook builds in a project configured for excerpts continue to serve excerpts.
 
 ### Withdraw an approved page
 
