@@ -61,10 +61,16 @@ export async function answerHostedQuestion(request: Request) {
   if (new URL(request.url).pathname !== "/api/preview") return new Response("Not found", { status: 404, headers });
   // Next can build request.url with an internal hostname behind a reverse proxy.
   const host = request.headers.get("Host");
-  const site = request.headers.get("Origin");
+  const requestOrigin = request.headers.get("Origin");
+  const fetchSite = request.headers.get("Sec-Fetch-Site");
   const local = host && /^127\.0\.0\.1:\d+$/u.test(host);
-  const sameOrigin = host && (site === `https://${host}` || (local && site === `http://${host}`));
-  if (!sameOrigin || request.headers.get("Sec-Fetch-Site") !== "same-origin") {
+  const sameOrigin = host && (requestOrigin === `https://${host}` || (local && requestOrigin === `http://${host}`));
+  if (!sameOrigin || fetchSite !== "same-origin") {
+    console.warn(JSON.stringify({
+      event: "portfolio_ai_hosted_request_rejected",
+      origin: requestOrigin === null ? "missing" : requestOrigin === "null" ? "null" : sameOrigin ? "match" : "mismatch",
+      fetchSite: fetchSite === null ? "missing" : fetchSite === "same-origin" ? "same-origin" : "invalid",
+    }));
     return Response.json({ error: "Open the portfolio chat before asking a question." }, { status: 403, headers });
   }
   const timing = new RequestTiming(process.env.PORTFOLIO_AI_TIMING === "1");

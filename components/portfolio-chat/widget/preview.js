@@ -153,7 +153,7 @@ async function ask(value, followUpSourceId) {
     if (pending !== request) return;
     const response = await fetch("/api/preview", {
       method: "POST", headers: { "Content-Type": "application/json" }, signal: request.signal,
-      credentials: "same-origin", mode: "same-origin", redirect: "error",
+      credentials: "same-origin", mode: "same-origin", redirect: "error", referrerPolicy: "strict-origin",
       body: JSON.stringify({ messages: [{ role: "user", content }], selectionContext, pageContext, followUpSourceId }),
     });
     if (pending !== request) return;
