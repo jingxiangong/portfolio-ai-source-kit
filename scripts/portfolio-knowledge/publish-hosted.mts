@@ -6,8 +6,9 @@ import { parseEnv } from "node:util";
 import { buildKnowledgeCorpus, knowledgePath } from "../../lib/knowledge/contract";
 import { hostedPortfolioOrigin, hostedSourceSelection } from "../../lib/knowledge/hosted-origin";
 import { capturePublishedSource, captureSiteSource, verifyInBrowser } from "../../lib/knowledge/rendered";
-import { prepareEmbeddingModel } from "../../lib/portfolio-chat/embedding-model.mjs";
-import { indexPortfolioCorpus } from "../../lib/portfolio-chat/embeddings";
+import { prepareEmbeddingModel, retrievalMode } from "../../lib/portfolio-chat/embedding-model.mjs";
+import { embeddingProvider, indexPortfolioCorpus } from "../../lib/portfolio-chat/embeddings";
+import { buildDiscoveredCorpus } from "./discover-sources.mts";
 import { hostedResourceLoader, launchHostedPortfolioBrowser } from "./hosted-resource.mts";
 import { loadKnowledgeSources, type DeclaredSource } from "./source-plan";
 import { printIndexedSources } from "./source-report";
@@ -17,18 +18,24 @@ const localConfig = await readFile(".env.local", "utf8").catch((error: NodeJS.Er
   return "";
 });
 const localValues = parseEnv(localConfig);
-for (const key of ["PORTFOLIO_SITE_ORIGIN", "PORTFOLIO_KNOWLEDGE_CONFIG", "PORTFOLIO_SOURCE_PATHS", "PORTFOLIO_RETRIEVAL_MODE"]) {
+for (const key of ["PORTFOLIO_SITE_ORIGIN", "PORTFOLIO_KNOWLEDGE_CONFIG", "PORTFOLIO_SOURCE_PATHS", "PORTFOLIO_SOURCE_EXCLUDE_PATHS", "PORTFOLIO_RETRIEVAL_MODE"]) {
   if (process.env[key] === undefined && localValues[key] !== undefined) process.env[key] = localValues[key];
 }
 
 const origin = hostedPortfolioOrigin(process.env.PORTFOLIO_SITE_ORIGIN);
-const { manifest, paths, selection } = hostedSourceSelection(process.env);
+const { manifest, paths, excludePaths, selection } = hostedSourceSelection(process.env);
+const mode = retrievalMode(process.env, "keyword");
 for (const path of paths) knowledgePath(path);
 
-async function captureApprovedCorpus() {
+async function captureCorpus() {
   const loadResource = await hostedResourceLoader(origin);
   const browser = await launchHostedPortfolioBrowser();
   try {
+    if (!manifest && !paths.length) {
+      const { corpus, report } = await buildDiscoveredCorpus(browser, origin, loadResource, excludePaths);
+      if (report.limitReached) console.log("Automatic discovery reached its scan limit. Use explicit paths to choose a different set.");
+      return corpus;
+    }
     const sources = manifest
       ? await loadKnowledgeSources((await import(pathToFileURL(resolve(manifest)).href)).default?.sources as DeclaredSource[],
         process.cwd(), page => capturePublishedSource(browser, origin, page, "hosted", loadResource),
@@ -46,12 +53,12 @@ async function captureApprovedCorpus() {
   }
 }
 
-const verified = await captureApprovedCorpus();
-await prepareEmbeddingModel();
-const corpus = await indexPortfolioCorpus(verified);
+const verified = await captureCorpus();
+await prepareEmbeddingModel(process.cwd(), mode);
+const corpus = await indexPortfolioCorpus(verified, embeddingProvider(undefined, mode));
 const directory = join(process.cwd(), ".portfolio-knowledge");
 const temporary = join(directory, `hosted.${randomUUID()}.tmp`);
-const snapshot = JSON.stringify({ origin, selection, corpus }) + "\n";
+const snapshot = JSON.stringify({ origin, selection, builtAt: new Date().toISOString(), corpus }) + "\n";
 await mkdir(directory, { recursive: true });
 try {
   await writeFile(temporary, snapshot, { flag: "wx" });
@@ -60,5 +67,5 @@ try {
   await unlink(temporary).catch(error => { if (error.code !== "ENOENT") throw error; });
 }
 const sizeKiB = (Buffer.byteLength(snapshot) / 1024).toFixed(1);
-console.log(`Hosted knowledge built from ${corpus.pages.length} approved pages and ${corpus.chunks.length} passages (${sizeKiB} KiB).`);
+console.log(`Hosted knowledge built from ${corpus.pages.length} public pages and ${corpus.chunks.length} passages (${sizeKiB} KiB).`);
 printIndexedSources(corpus, origin);

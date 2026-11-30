@@ -13,6 +13,8 @@ const output = document.querySelector("#output");
 const quotePreview = document.querySelector("#quote");
 const quoteText = document.querySelector("#quote-text");
 const embedded = window.parent !== window;
+const shownFollowUps = new Set();
+const serviceUnavailable = "The assistant is temporarily unavailable. Try again in a moment.";
 let quote = null;
 let pending = null;
 
@@ -112,7 +114,9 @@ function showAnswer(answer, sources = [], questions = [], parts = [answer], exce
     followups.className = "followups";
     followups.setAttribute("aria-label", "Suggested follow-up questions");
     for (const [index, question] of questions.slice(0, 2).entries()) {
-      if (typeof question !== "string" || !question.trim()) continue;
+      const sourceId = followUpSourceIds[index];
+      if (typeof question !== "string" || !question.trim() || shownFollowUps.has(sourceId || question)) continue;
+      shownFollowUps.add(sourceId || question);
       const button = document.createElement("button");
       button.type = "button";
       button.title = question;
@@ -122,7 +126,6 @@ function showAnswer(answer, sources = [], questions = [], parts = [answer], exce
       const label = document.createElement("span");
       label.textContent = question;
       button.append(icon, label);
-      const sourceId = followUpSourceIds[index];
       button.addEventListener("click", () => void ask(question, sourceId));
       followups.append(button);
     }
@@ -148,6 +151,7 @@ async function ask(value, followUpSourceId) {
   status.className = "thinking";
   status.textContent = "Thinking...";
   output.replaceChildren(status);
+  let receivedReply = false;
   try {
     const pageContext = selectionContext ? undefined : await currentPage();
     if (pending !== request) return;
@@ -156,11 +160,14 @@ async function ask(value, followUpSourceId) {
       credentials: "same-origin", mode: "same-origin", redirect: "error", referrerPolicy: "strict-origin",
       body: JSON.stringify({ messages: [{ role: "user", content }], selectionContext, pageContext, followUpSourceId }),
     });
+    receivedReply = true;
     if (pending !== request) return;
     if (!response.ok) {
       showAnswer(response.status === 400 && followUpSourceId ? "This follow-up is no longer available. Try entering a new question." :
         response.status === 400 && selectionContext ? "This selection could not be verified. Select a shorter passage on the current page." :
-        response.status === 429 ? "Too many requests. Please try again later." : "The assistant is temporarily unavailable.");
+        response.status === 400 ? "Enter a question of up to 2,000 characters." :
+        response.status === 401 || response.status === 403 ? "Chat access was refused. Reopen the chat from the connected portfolio and try again." :
+        response.status === 429 ? "Too many requests. Please try again later." : serviceUnavailable);
       return;
     }
     const result = await response.json();
@@ -168,7 +175,7 @@ async function ask(value, followUpSourceId) {
     if (typeof result.answer !== "string" || !result.answer.trim()) throw new Error("Invalid reply");
     showAnswer(result.answer, result.sources, result.followUpQuestions, result.answerParts, result.excerptFallback, result.followUpSourceIds);
   } catch {
-    if (pending === request) showAnswer("The assistant is temporarily unavailable.");
+    if (pending === request) showAnswer(receivedReply ? serviceUnavailable : "The chat could not reach the server. Check your connection and try again.");
   } finally {
     if (pending === request) {
       pending = null;
@@ -180,6 +187,7 @@ async function ask(value, followUpSourceId) {
 document.querySelector("#reset").addEventListener("click", () => {
   pending?.abort();
   pending = null;
+  shownFollowUps.clear();
   setQuote(null);
   input.value = "";
   showQuestion("");

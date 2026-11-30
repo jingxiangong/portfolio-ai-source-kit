@@ -2,11 +2,11 @@
 
 ## Hosted setup
 
-Start with the [Hosted quick start](../README.md#hosted-assistant) and use your existing published portfolio. The Kit builds a private snapshot in the separate assistant project from the public URLs you approve.
+Start with the [Hosted quick start](../README.md#hosted-assistant) and use your existing published portfolio. The Kit builds a private snapshot in the separate assistant project from public pages on your site's origin.
 
-- If discovery skips a page, open its direct URL in a private browser window. Check that it opens without a login or redirect and shows the relevant text in `<main>`. The discovery report explains what the reader could access.
+- If discovery skips a page, open its direct URL in a private browser window. Check that it opens without a login or redirect, shows the relevant text in `<main>`, and is linked on your site or listed in your sitemap. Check `robots.txt`, indexing directives, and your source settings. Use the local discovery report to see why the reader skipped an individual path.
 - If the widget does not open, check that `PORTFOLIO_SITE_ORIGIN` matches the browser address, including any `www` prefix. Verify that the site permits scripts and frames from the assistant origin and that visitors can access the assistant deployment.
-- If an answer is missing or outdated, check the assistant build log for the expected page and indexed passages. Publish your site changes first, then redeploy the assistant and verify the same question and citation.
+- If an answer is missing or outdated, check `/setup` for the expected path and update time. Publish your site changes first, then redeploy the assistant and verify the same question and citation.
 
 ## Install into an existing host
 
@@ -23,9 +23,21 @@ Keep the Kit version or commit you installed. On a branch of your portfolio, com
 
 ## Knowledge sources
 
-For Hosted and Vite preview, approved pages must open at their direct URLs and show their content inside `<main>`. Capture allows same-origin scripts and styles and blocks page-initiated fetch and XHR. Use `/` or lowercase paths with letters, digits and hyphens. The reader treats `/projects/<slug>`, `/work/<slug>`, and `/case-studies/<slug>` as project pages. For a custom route, you can mark the main element with `<main data-portfolio-project="field-notes">`. Keep one case study per project ID and language. If a Vite SPA returns 404 at a direct URL, configure a host rewrite. [Vercel Vite rewrites](https://vercel.com/docs/frameworks/frontend/vite#using-vite-to-make-spas)
+For Hosted and Vite preview, pages must open at their direct URLs and show their content inside `<main>`. Capture allows same-origin scripts and styles and blocks page-initiated fetch and XHR. Use `/` or lowercase paths with letters, digits and hyphens. The reader can index eligible pages throughout the site. It treats `/projects/<slug>`, `/work/<slug>`, and `/case-studies/<slug>` as project pages. For a custom route, mark the main element with `<main data-portfolio-project="field-notes">` to supply project context. Keep one case study per project ID and language. If a Vite SPA returns 404 at a direct URL, configure a host rewrite. [Vercel Vite rewrites](https://vercel.com/docs/frameworks/frontend/vite#using-vite-to-make-spas)
 
-Approve your homepage for questions about the owner. For example, try “Who is the portfolio owner?” to see the published profile text. The Kit reads visible web and email links in the approved content and site footer. Give icon-only links a descriptive `aria-label` or `title`, then ask using that label, such as “Where is the Codeberg link?” Replies open the published destination and cite the portfolio page that listed it.
+Hosted discovers sources automatically at build time. It checks up to 50 candidate pages from the homepage, sitemaps, and links on the same site. The `PortfolioAI` crawler applies `robots.txt`, skips private and non-indexable pages, and reads visible English, Chinese, or Japanese content.
+
+If `robots.txt` is missing, discovery continues. If the file is temporarily unavailable or redirects off-site, the build stops. Check the public site and retry the build after fixing the response.
+
+| Hosted source setting | When to use it |
+| --- | --- |
+| `PORTFOLIO_SOURCE_EXCLUDE_PATHS=/archive,/work/internal` | Keep automatic discovery and skip selected paths and their descendants. Separate prefixes with commas or newlines. `/archive` also excludes `/archive/2025`, and `/` applies only to the homepage. |
+| `PORTFOLIO_SOURCE_PATHS=/,/work/trail-map` | Index an exact list of rendered page paths. |
+| `PORTFOLIO_KNOWLEDGE_CONFIG=./portfolio-knowledge.config.ts` | Curate full rendered pages and excerpts with the source manifest below. |
+
+Use the exact path list or the manifest to switch out of automatic discovery. With an exact path list, exclude a page by removing it from the list. With a manifest, remove it or declare it protected.
+
+Include your homepage for questions about the owner. For example, try “Who is the portfolio owner?” to see the published profile text. The Kit reads visible web and email links in the indexed content and site footer. Give icon-only links a descriptive `aria-label` or `title`, then ask using that label, such as “Where is the Codeberg link?” Replies open the published destination and cite the portfolio page that listed it.
 
 If you need help finding pages, use Node.js 24 to run discovery from your Kit checkout. Replace the example origin with your portfolio's public HTTPS origin.
 
@@ -34,9 +46,9 @@ npm ci
 npm run discover:portfolio -- --origin https://portfolio.example.com
 ```
 
-Discovery checks up to 50 pages it finds through sitemaps and links on the same site. The report lists candidate URLs, titles, languages, and extracted text section counts before approval. It also gives reasons for skipping paths. Candidates must open anonymously and contain visible portfolio text. For Hosted, review and edit the printed paths before setting the environment variables. [Hosted setup](../README.md#hosted-assistant)
+The report lists candidate URLs, titles, languages, extracted text section counts, and reasons for skipped paths. When you want to curate an exact list for Hosted, review and edit the printed paths before saving them to `PORTFOLIO_SOURCE_PATHS`. [Hosted setup](../README.md#hosted-assistant)
 
-Local preview and Hosted builds use the exact approved paths or the configured manifest. After a successful build, check the log for the indexed passage and link counts for each public page and the total number of excluded paths. Ask “Who is the portfolio owner?” if you included the homepage, or ask about a detail on an approved project page. Expand **Sources** and open the cited page to check the answer. On a desktop approved page, select some text and try **Ask AI Kit** to ask about the selected passage.
+After a successful Hosted build, check `/setup` for indexed paths and passage totals. Ask about a detail on an indexed page. Expand **Sources** and open the cited page to check the answer. On desktop, you can select text on the same page and use **Ask AI Kit** to ask about it.
 
 An automatically captured entry specifies `access: "public"`, `format: "rendered"`, and a same-origin `url`. Capture reads the title and language (`en`, `zh`, or `ja`) from the page. For a curated Markdown, MDX, or JSON source, supply a `page` with its URL, title, language, and kind. Explicit case study and project detail metadata also needs a project ID. List each URL/locale once. A protected entry declares `access: "protected"` and a pathname. The path and its descendants stay outside the index.
 
@@ -57,7 +69,7 @@ For reconstruction of normalized section text, join ordinary word-boundary chunk
 
 ## Customize your knowledge base
 
-For a bio, project, or contact update, edit the portfolio page and publish it. Then rebuild the assistant so its answers use the updated text. Add or remove paths in `PORTFOLIO_SOURCE_PATHS` for Hosted. In local preview, rerun your `preview:local` command and restart chat. For a path-based preview, pass `--discover` to review the list again.
+For a bio, project, or contact update, edit the portfolio page and publish it. Then rebuild the assistant so its answers use the updated text. In automatic mode, add a sitemap entry or an internal link so a new page can be found. In curated mode, update the path list or manifest when pages move. In local preview, rerun your `preview:local` command and restart chat. For a path-based preview, pass `--discover` to review the list again.
 
 For a more specific introduction, add your name and a short bio to the published homepage, or choose a public excerpt from that page in your manifest. A Markdown excerpt can use the published name as its heading and the bio as its body. Set `page.url` to `/` and use the same name for `page.title`. The Kit still reads visible links from the approved page when you use a curated excerpt.
 
@@ -95,43 +107,62 @@ Edit your website, manifest, and source files to maintain the knowledge base. Ea
 
 ## Automatic knowledge refresh
 
-Each assistant deployment rebuilds knowledge from the approved sources. Update `PORTFOLIO_SOURCE_PATHS` or the manifest when you add or remove a source. A failed production build leaves the last successful assistant deployment serving.
+Every assistant build creates a new snapshot. In automatic mode, linked or sitemap-listed pages can enter the new snapshot and deleted pages drop out. If you curate paths or a manifest, update it when URLs change. If a rebuild fails, Vercel keeps serving the last successful production deployment. Check **Deployments** for the error and fix the portfolio or source settings before redeploying. [Vercel deployment checks](https://vercel.com/docs/deployment-checks)
 
-Create a Vercel Deploy Hook for the **assistant project's** production branch. Store the hook URL in your publishing system's secrets and trigger it after your **portfolio site's** release is live. [Vercel Deploy Hooks](https://vercel.com/docs/deploy-hooks)
+In the **assistant** project, open **Settings → Git → Deploy Hooks** and create a hook for the production branch. Vercel supports Deploy Hooks on Hobby for projects connected to a Git repository. Treat the hook URL as a secret. [Vercel Deploy Hooks](https://vercel.com/docs/deploy-hooks)
 
-- **Vercel with GitHub.** Enable `repository_dispatch` in the portfolio project's Vercel Git settings. Copy the example to `.github/workflows/refresh-portfolio-knowledge.yml` on the portfolio repository's default branch. Set the Actions variable `PORTFOLIO_VERCEL_PROJECT_ID` to the portfolio project's ID and the Actions secret `PORTFOLIO_AI_DEPLOY_HOOK_URL` to the assistant's hook URL. [Workflow example](../examples/refresh-portfolio-knowledge.yml) · [Vercel GitHub events](https://vercel.com/docs/git/vercel-for-github#repository-dispatch-events)
-- **Other publishing systems.** Send the following request from the step that runs after your site is live.
+### Vercel portfolio with GitHub
 
-  ```sh
-  curl --silent --fail --max-time 20 --output /dev/null --request POST -- "$PORTFOLIO_AI_DEPLOY_HOOK_URL"
-  ```
+1. In the **portfolio** project, enable **Settings → Git → Repository Dispatch Events**. Copy its project ID from **Settings → General**. [Vercel Git settings](https://vercel.com/docs/project-configuration/git-settings) · [Vercel GitHub events](https://vercel.com/docs/git/vercel-for-github#repository-dispatch-events)
+2. In the portfolio's GitHub repository, open **Settings → Secrets and variables → Actions**. Under **Variables**, add `PORTFOLIO_VERCEL_PROJECT_ID` with the portfolio project ID. Under **Secrets**, add `PORTFOLIO_AI_DEPLOY_HOOK_URL` with the assistant's hook URL.
+3. Copy the [example workflow](../examples/refresh-portfolio-knowledge.yml) to `.github/workflows/refresh-portfolio-knowledge.yml` on the portfolio repository's default branch.
+4. Publish a source change and check the GitHub **Actions** run. Then open the assistant project's **Deployments** to check the build result. After a successful deployment, check `/setup` and ask about the change. [GitHub repository dispatch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#repository_dispatch)
 
-Test the hook by publishing a change to one approved page. After the assistant rebuilds, ask about the new text and check the citation.
+The workflow runs on production promotions for the configured project. Preview builds, failed releases, and time between publishes leave the assistant alone. A deliberate production promotion can queue a refresh even when the visible content is identical. If the portfolio project can skip unaffected deployments, enable that in the portfolio's Vercel settings. [Vercel deployment skipping](https://vercel.com/docs/monorepos#skipping-unaffected-projects)
+
+### Other publishing systems
+
+Store the hook URL as `PORTFOLIO_AI_DEPLOY_HOOK_URL` in your publishing system. Run this command after the step that publishes changed content succeeds and the public site is live.
+
+```sh
+curl --silent --fail --max-time 20 --output /dev/null --request POST -- "$PORTFOLIO_AI_DEPLOY_HOOK_URL"
+```
+
+### Verify the refresh
+
+| Portfolio change | What to check after the assistant rebuilds |
+| --- | --- |
+| Edit an indexed page | Ask about the new detail and open its citation. |
+| Add a project or blog page and link to it | Check that `/setup` lists the new path and the answer cites it. |
+| Remove a page while keeping other valid sources | Check that the path is gone from `/setup` and the new deployment can no longer cite it. |
+| Publish with no eligible sources on a test site | Check that the assistant build fails in **Deployments** and the previous production deployment stays active. |
+| Leave the portfolio idle or publish only a preview | Check that no assistant deploy-hook build is queued. |
 
 ## Hosting limits and retrieval
 
-With `PORTFOLIO_RETRIEVAL_MODE` unset or set to `hybrid`, the build downloads about 135 MB of local embedding model files and stores passage vectors in the private snapshot. Normal requests encode only the question. On a Linux CPU host with a custom install command, set `ONNXRUNTIME_NODE_INSTALL_CUDA=skip` before installing dependencies. The Hosted Vercel install command already sets this. [Retrieval architecture](architecture.md#retrieval-modes)
+On Hosted, keyword is the default. It uses local keyword search with cited excerpts and skips embedding model downloads and inference. Set `PORTFOLIO_RETRIEVAL_MODE=hybrid` when you need stronger paraphrase or cross-language matching. The hybrid build downloads about 135 MB of local embedding model files and stores passage vectors in the private snapshot. Normal requests encode only the question. On a Linux CPU host with a custom install command, set `ONNXRUNTIME_NODE_INSTALL_CUDA=skip` before installing dependencies. The included Vercel install command already sets this. [Retrieval architecture](architecture.md#retrieval-modes)
 
-Set `PORTFOLIO_RETRIEVAL_MODE=keyword` for build and runtime to skip model files and embedding inference. Keyword search supports cited excerpts and optional generation. It needs closer wording matches than Hybrid search.
-
-For a large portfolio, start with your homepage and selected case studies. Add public sections through the path list or a manifest. The Hosted build log prints the page count, passage count, and snapshot size. Check these alongside build time and cold-start latency before expanding further. Both retrieval modes use a private file snapshot and an in-process index. The optional Supabase setup is for model quota or question records. A separate searchable index would be a new integration for sites that outgrow the file snapshot.
+For a large portfolio, use an exact path list or manifest to focus on key pages. `/setup` shows the number of pages, passages, and snapshot size. Check these alongside build time and cold-start latency before expanding further. Both retrieval modes use a private file snapshot and an in-process index. The optional Supabase setup is for model quota or question records.
 
 ### Vercel Hobby setup
 
-Vercel Hobby is for personal, non-commercial use. For commercial portfolios, choose a hosting plan that permits that use. Fork the Kit into your own GitHub account and import the fork into your assistant project. Set these variables and select a few approved public pages with `PORTFOLIO_SOURCE_PATHS`. [Hobby plan](https://vercel.com/docs/plans/hobby) · [Git deployment rules](https://vercel.com/docs/git#using-hobby-teams)
+Vercel Hobby is for personal, non-commercial use. For commercial portfolios, choose a hosting plan that permits that use. Import this release into a separate Vercel project with the Next.js preset and Node.js 24, then set `PORTFOLIO_SITE_ORIGIN`. Apply per-IP rate limiting to `POST /api/preview` before sharing the chat publicly. Chat and refreshes use hosting resources. [Hobby plan](https://vercel.com/docs/plans/hobby) · [Git deployment rules](https://vercel.com/docs/git#using-hobby-teams) · [Chat rate-limit setup](security.md#limit-public-chat-requests)
 
-```dotenv
-PORTFOLIO_RETRIEVAL_MODE=keyword
-PORTFOLIO_HOSTED_MODEL=0
-```
-
-This preset uses cited excerpts without a model API key or database. Apply per-IP rate limiting to `POST /api/preview` before sharing the chat publicly. Chat and refreshes use hosting resources. Switch to Hybrid when the site needs stronger cross-language or paraphrase matching. [Hobby eligibility](https://vercel.com/legal/terms) · [Chat rate-limit setup](security.md#limit-public-chat-requests)
+For a source ZIP, commit the extracted release to a repository under your personal Git account. Use the Git author identity linked to your Vercel Hobby account, such as your GitHub-provided noreply address. [Git deployment rules](https://vercel.com/docs/git#using-hobby-teams)
 
 Track Function CPU time, provisioned memory, and invocations in Vercel Usage. Review the plan's current limits before adding many pages or switching to Hybrid. The Hosted integration test prints an estimate based on the local Next.js trace. For the deployed bundle, set `VERCEL_ANALYZE_BUILD_OUTPUT=1` on a test build to see its size and largest files. [Function usage](https://vercel.com/docs/functions/usage-and-pricing) · [Function bundle limits](https://vercel.com/docs/functions/limitations#bundle-size-limits)
 
 For automatic knowledge refreshes, trigger a build after an approved page changes. Review the plan's build concurrency and duration limits. [Vercel build limits](https://vercel.com/docs/limits) · [Automatic knowledge refresh](#automatic-knowledge-refresh)
 
 If you enable generation later, configure a model quota backend and review the provider's own budget or credit settings. Vercel AI Gateway's free tier has its own monthly credit, eligible models, and per-model rate limits. Those are separate from the Hobby hosting allowance. If you use it, set `PORTFOLIO_AI_MODEL` explicitly to an eligible model. [Model setup](../README.md#optional-model-replies) · [AI Gateway pricing](https://vercel.com/docs/ai-gateway/pricing)
+
+### Deploy Button for a public release
+
+For maintainers publishing a release, replace `ENCODED_PUBLIC_RELEASE_REPOSITORY_URL` with the URL-encoded public Git URL for the released source and add this badge above the Hosted quick start. The button opens Vercel's clone-and-deploy flow and asks for the one required environment variable. [Deploy Button source](https://vercel.com/docs/deploy-button/source) · [Deploy Button environment variables](https://vercel.com/docs/deploy-button/environment-variables)
+
+```markdown
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=ENCODED_PUBLIC_RELEASE_REPOSITORY_URL&project-name=portfolio-ai-assistant&repository-name=portfolio-ai-assistant&env=PORTFOLIO_SITE_ORIGIN&envDescription=Enter%20your%20public%20HTTPS%20portfolio%20homepage%20address.)
+```
 
 ## Vite local preview
 

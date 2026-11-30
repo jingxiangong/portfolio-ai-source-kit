@@ -514,6 +514,24 @@ try {
     overrides: { PORTFOLIO_SITE_ORIGIN: secondOrigin, PORTFOLIO_SOURCE_PATHS: approved },
   };
   await withHosted(secondProfile, async (base, calls) => {
+    const setup = await fetch(base + "/setup");
+    assert.equal(setup.status, 200);
+    assert.equal(setup.headers.get("Cache-Control"), "no-store");
+    assert.equal(setup.headers.get("X-Robots-Tag"), "noindex, nofollow");
+    assert.match(setup.headers.get("Content-Security-Policy") ?? "", /frame-ancestors 'none'/u);
+    const page = await setup.text();
+    assert.ok(page.includes(`<a href="${secondOrigin}">orbit.fixture.example</a>`));
+    assert.ok(page.includes(`<a href="${secondOrigin}/work/orbit"><code>/work/orbit</code></a>`));
+    assert.ok(page.includes(`&lt;script src=&quot;${base}/embed.js&quot; referrerpolicy=&quot;strict-origin&quot; defer&gt;&lt;/script&gt;`));
+    assert.match(page, /<dt>Sources<\/dt><dd>2<\/dd>/u);
+    assert.match(page, /<dt>Retrieval<\/dt><dd>Keyword<\/dd>/u);
+    assert.match(page, /<dt>Model<\/dt><dd>Off<\/dd>/u);
+    assert.match(page, /<dt>Passages<\/dt><dd>\d+<\/dd>/u);
+    assert.match(page, /<dt>Knowledge base size<\/dt><dd>[\d.]+ KiB<\/dd>/u);
+    assert.match(page, /<dt>Last updated<\/dt><dd><time datetime="[\dTZ:.-]+">/u);
+    assert.match(page, /href="\/">Test your assistant<\/a>/u);
+    assert.ok(!page.includes(secondArticle));
+    assert.doesNotMatch(page, /fixture-only|sb_secret_|Private fixture|\/drafts/u);
     assert.equal((await (await ask(base, "tested seating")).json()).answer, secondArticle);
     assert.deepEqual(await calls(), []);
   });
@@ -549,6 +567,11 @@ try {
   const revoked = { ...secondProfile, overrides: { ...secondProfile.overrides, PORTFOLIO_SOURCE_PATHS: "/" } };
   await withHosted(revoked, async (base, calls) => {
     assert.equal((await ask(base, "tested seating")).status, 503, "A changed allowlist must reject a stale snapshot");
+    const setup = await fetch(base + "/setup");
+    assert.equal(setup.status, 503, "Setup must also reject a stale snapshot");
+    const page = await setup.text();
+    assert.match(page, /Your assistant is unavailable/u);
+    assert.doesNotMatch(page, /\/work\/orbit|orbit\.fixture\.example|\bembed\.js/u);
     assert.deepEqual(await calls(), []);
   });
   await captureSecond("/", 0);

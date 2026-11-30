@@ -83,7 +83,7 @@ export function localPreviewOrigin(value) {
  * @param {import("puppeteer").Browser} browser
  * @param {string} origin
  * @param {string} url
- * @param {(page: import("puppeteer").Page) => T | Promise<T>} visitPage
+ * @param {(page: import("puppeteer").Page, headers: Record<string, string>) => T | Promise<T>} visitPage
  * @param {"published" | "local-preview" | "hosted"} [mode]
  * @param {(url: string) => Promise<Partial<import("puppeteer").ResponseForRequest>>} [loadResource]
  * @param {{ navigationTimeout?: number, contentTimeout?: number, allowEmpty?: boolean, requireHtml?: boolean }} [options]
@@ -131,7 +131,7 @@ export async function withAnonymousPortfolioPage(browser, origin, url, visitPage
         if (!options.allowEmpty || error?.name !== "TimeoutError") throw error;
       });
     }
-    return await visitPage(page);
+    return await visitPage(page, headers);
   } finally {
     await context.close();
   }

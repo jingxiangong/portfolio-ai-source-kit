@@ -153,13 +153,16 @@ test("standalone Hosted follow-ups open the exact public section even with dupli
     source("cedar", "Cedar", "The prototype featured a recycled plastic enclosure.", "The Cedar team ran surveys at the railway terminal."),
   ], "local-preview", async () => {});
   const first = widgetResponse({ answer: "An anodized aluminum housing.", sources: [{ section: "Materials", url: "/work/oak#materials" }] }, portfolioOrigin, { corpus, language: "en" });
-  assert.deepEqual(first.followUpQuestions, ["What does Oak say about Research?"]);
+  assert.deepEqual(first.followUpQuestions, ["What does the “Research” section cover?"]);
+  const original = { answer: first.answer, sources: [{ section: "Materials", url: "/work/oak#materials" }] };
+  assert.equal(widgetResponse(original, portfolioOrigin, { corpus, language: "en", question: "What does the research section cover?" }).followUpQuestions, undefined);
   const request = { messages: [{ role: "user", content: first.followUpQuestions![0] }], followUpSourceId: first.followUpSourceIds![0] };
   const { followUp } = validateWidgetQuestion(request, corpus);
   assert.ok(followUp);
   const result = widgetFollowUpReply(corpus, followUp);
   assert.equal(result.answer, research);
   assert.equal(result.sources[0].url, "/work/oak#research");
+  assert.ok(validateWidgetQuestion({ ...request, messages: [{ role: "user", content: "What does Oak say about Research?" }] }, corpus).followUp);
   assert.throws(() => validateWidgetQuestion({ ...request, messages: [{ role: "user", content: "What does Cedar say about Research?" }] }, corpus));
   assert.throws(() => validateWidgetQuestion(request, { ...corpus, pages: corpus.pages.filter(page => page.url !== "/work/oak") }));
 });
@@ -186,7 +189,7 @@ test("the embedded widget sends one question with its portfolio quote or current
       publicLinks: [{ label: "Lantern demo", href: "/prototype.pdf" }] },
     sections: [{ title: "Research", anchor: "research", text: research },
       { title: "Materials", anchor: "materials", text: "The Lantern signs used aluminum frames with molded tactile markings." }],
-  }]);
+  }], "keyword");
   embedUrl = new URL("embed.js", chatUrl).href;
   const browser = await launchBrowser();
   t.after(() => browser.close());
@@ -196,6 +199,7 @@ test("the embedded widget sends one question with its portfolio quote or current
   page.on("pageerror", error => pageErrors.push(String(error)));
   await page.goto(`${origin}/projects/lantern?tracking=example#research`);
   assert.deepEqual(pageErrors, []);
+  assert.equal(await page.$eval("portfolio-ai-preview", host => host.shadowRoot?.querySelector("iframe")), null);
   const action = "portfolio-ai-preview >>> .selection-action";
   const askAboutSelection = async () => {
     await page.$eval("#passage", passage => {
@@ -248,10 +252,11 @@ test("the embedded widget sends one question with its portfolio quote or current
   const sentFollowUp = page.waitForRequest(request => new URL(request.url()).pathname === "/api/preview" && request.method() === "POST");
   await panel.click(".followups button");
   const followUpRequest = JSON.parse((await (await sentFollowUp).fetchPostData())!);
-  assert.deepEqual(followUpRequest.messages, [{ role: "user", content: "What does Lantern say about Materials?" }]);
+  assert.deepEqual(followUpRequest.messages, [{ role: "user", content: "What does the “Materials” section cover?" }]);
   assert.match(followUpRequest.followUpSourceId, /^[a-f0-9]{24}$/u);
   assert.equal(followUpRequest.pageContext, undefined);
   await panel.waitForSelector(`.sources a[href="${origin}/projects/lantern#materials"]`);
+  assert.equal(await panel.$(".followups"), null);
   await page.evaluate(() => history.pushState(null, "", "/projects/lantern"));
 
   const first = await ask("How was it tested?");
@@ -261,6 +266,10 @@ test("the embedded widget sends one question with its portfolio quote or current
   });
   await panel.waitForSelector("#asked-quote", { hidden: true });
   assert.equal(await panel.$eval(".sources a", link => link.getAttribute("href")), `${origin}/projects/lantern#research`);
+  assert.equal(await panel.$(".followups"), null);
+  await ask("How was it tested in Norway?");
+  assert.match(await panel.$eval("#output p", reply => reply.textContent ?? ""), /does not provide enough information/iu);
+  assert.equal(await panel.$(".sources a"), null);
   await ask("Open the demo link");
   const answerLink = "#output p a";
   assert.equal(await panel.$eval(answerLink, link => link.getAttribute("href")), `${origin}/prototype.pdf`);
@@ -278,16 +287,44 @@ test("the embedded widget sends one question with its portfolio quote or current
   assert.match(await panel.$eval("#output p", reply => reply.textContent ?? ""), /which project do you mean/iu);
 
   await page.setRequestInterception(true);
+  let responseStatus: number | null = 429;
   page.on("request", async request => {
     if (new URL(request.url()).pathname === "/api/preview" && request.method() === "POST") {
-      await request.respond({ status: 429, contentType: "text/plain", body: "Too Many Requests" });
+      if (responseStatus === null) await request.abort("internetdisconnected");
+      else await request.respond({ status: responseStatus, contentType: "text/plain", body: "Unavailable" });
     } else await request.continue();
   });
   await ask("What projects are featured?");
   assert.equal(await panel.$eval("#output p", reply => reply.textContent), "Too many requests. Please try again later.");
+  responseStatus = 403;
+  await ask("What projects are featured?");
+  assert.match(await panel.$eval("#output p", reply => reply.textContent ?? ""), /chat access was refused/iu);
+  responseStatus = 503;
+  await ask("What projects are featured?");
+  assert.match(await panel.$eval("#output p", reply => reply.textContent ?? ""), /temporarily unavailable/iu);
+  responseStatus = null;
+  await ask("What projects are featured?");
+  assert.match(await panel.$eval("#output p", reply => reply.textContent ?? ""), /check your connection/iu);
 
   await panel.click("#reset");
   assert.ok(await panel.waitForSelector("#welcome", { visible: true }));
+
+  const interrupted = await browser.newPage();
+  await interrupted.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await interrupted.setRequestInterception(true);
+  interrupted.on("request", async request => {
+    if (request.url() === chatUrl) await request.respond({ status: 503, contentType: "text/plain", body: "Unavailable" });
+    else await request.continue();
+  });
+  await interrupted.goto(`${origin}/projects/lantern`);
+  const launcher = "portfolio-ai-preview >>> .launcher";
+  await interrupted.click(launcher);
+  const dismiss = "portfolio-ai-preview >>> .frame-status button";
+  await interrupted.waitForSelector(dismiss, { visible: true });
+  assert.equal(await interrupted.$eval("body", body => body.style.overflow), "");
+  await interrupted.click(dismiss);
+  await interrupted.waitForSelector(launcher, { visible: true });
+  assert.equal(await interrupted.$eval("portfolio-ai-preview", host => host.shadowRoot?.querySelector("iframe")), null);
 });
 
 test("source excerpts prefer a full phrase over a number shared by another project", async () => {

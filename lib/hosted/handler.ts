@@ -13,9 +13,32 @@ import { RequestTiming } from "../portfolio-chat/timing";
 import { readWidgetAsset, widgetAssets, widgetFramePolicy } from "../portfolio-chat/widget-assets";
 import { hostedQuestionLogEnabled, maskLogText, prepareHostedQuestionLog, writeHostedQuestionLog, type HostedQuestionLog } from "./question-log";
 import { getHostedAssistant } from "./runtime";
+import { renderSetup, setupContentPolicy, setupDeploymentOrigin } from "./setup";
 
 const enterHostedRequest = createRequestLimiter(60, 2);
 const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
+const setupHeaders = {
+  ...headers,
+  "Content-Type": "text/html; charset=utf-8",
+  "Content-Security-Policy": setupContentPolicy,
+  "X-Robots-Tag": "noindex, nofollow",
+};
+
+async function serveHostedSetup(request: Request) {
+  try {
+    const deploymentOrigin = setupDeploymentOrigin(request);
+    const { origin, corpus, model, retrieval, snapshotBytes, builtAt } = await getHostedAssistant();
+    const status = {
+      deploymentOrigin, origin, snapshotBytes, retrieval, builtAt,
+      paths: corpus.pages.map(page => page.url),
+      passages: corpus.chunks.length,
+      modelEnabled: Boolean(model),
+    };
+    return new Response(renderSetup(status), { headers: setupHeaders });
+  } catch {
+    return new Response(renderSetup(), { status: 503, headers: setupHeaders });
+  }
+}
 
 async function reserveHostedModelQuota() {
   if (process.env.PORTFOLIO_AI_QUOTA_SUPABASE_URL || process.env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY) return reserveQuota(process.env);
@@ -36,6 +59,7 @@ async function reserveHostedModelQuota() {
 
 export async function serveHostedAsset(request: Request) {
   const path = new URL(request.url).pathname;
+  if (path === "/setup") return serveHostedSetup(request);
   const asset = widgetAssets.get(path);
   if (!asset) return new Response("Not found", { status: 404, headers });
   try {
@@ -91,7 +115,7 @@ export async function answerHostedQuestion(request: Request) {
       httpStatus = 400;
       return Response.json({ error: "Enter a question of up to 2,000 characters." }, { status: 400, headers });
     }
-    const { origin, corpus, model } = await timing.measure("knowledge", getHostedAssistant);
+    const { origin, corpus, config, model } = await timing.measure("knowledge", getHostedAssistant);
     let question;
     try { question = validateWidgetQuestion(body, corpus); }
     catch {
@@ -100,14 +124,15 @@ export async function answerHostedQuestion(request: Request) {
     }
     const { messages, page, quote, followUp } = question;
     questionLog = prepareHostedQuestionLog(messages.at(-1)!.content, page?.path ?? null);
-    const language = resolveResponseLanguage(messages, corpus.pages[0]?.language);
+    const pageLanguage = page?.lang ?? corpus.pages.find(source => source.url === page?.path)?.language;
+    const language = resolveResponseLanguage(messages, pageLanguage ?? corpus.pages[0]?.language);
     request.signal.throwIfAborted();
     if (followUp) timing.answer("excerpt");
     modelUnavailable = !followUp && !model && process.env.PORTFOLIO_HOSTED_MODEL === "1" && productionServicesAllowed(process.env);
     const result = followUp ? widgetFollowUpReply(corpus, followUp) : model
       ? await model(messages, language, quote, { page, signal: request.signal, reserve: reserveHostedModelQuota, fallbackToExcerpt: true, timing })
-      : await excerptReply(corpus, messages, language, quote, page, timing);
-    const payload = widgetResponse(result, origin, { corpus, language });
+      : await excerptReply(corpus, messages, language, quote, page, timing, config);
+    const payload = widgetResponse(result, origin, followUp ? undefined : { corpus, language, question: messages.at(-1)!.content });
     const response = Response.json(payload, { headers });
     answerStatus = "excerptFallback" in result && result.excerptFallback ? "excerpt_fallback" :
       "insufficient" in result && result.insufficient ? "insufficient" : "answered";

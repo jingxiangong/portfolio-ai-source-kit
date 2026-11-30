@@ -249,6 +249,11 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
     if (reason) supplements.set(c.chunkId, reason);
   };
   if (selectedChunk && eligible.includes(selectedChunk)) add(selectedChunk, "verified-selection");
+  if (!selectedChunk && !ranked.length && page?.projectId && projects.length === 1 && projects[0] === page.projectId &&
+      /^(?:how was (?:it|this project) (?:tested|validated|evaluated)|how did (?:the team|they) (?:test|validate|evaluate) (?:it|this project))[?!.]*$/iu.test(query.trim())) {
+    const completedTest = eligible.find(chunk => chunk.language === "en" && describesCompletedEnglishTest(chunk.content));
+    if (completedTest) add(completedTest, "current-project-testing");
+  }
   // A broad question about who a named project spoke to during research can
   // use explicit past-tense interview evidence even when paraphrasing scores
   // poorly. Never use this supplement for a question naming a specific topic.

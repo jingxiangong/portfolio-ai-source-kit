@@ -36,7 +36,35 @@
 }
 
 .launcher img { position: relative; }
-.launcher:focus-visible, .selection-action:focus-visible { outline: 2px solid #626a65; outline-offset: 3px; }
+.launcher:focus-visible, .selection-action:focus-visible, .frame-status button:focus-visible { outline: 2px solid #626a65; outline-offset: 3px; }
+
+.frame-status {
+  position: fixed;
+  z-index: 1001;
+  inset: 24px 20px auto auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: calc(100% - 40px);
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #dedfdb;
+  border-radius: 8px;
+  background: #fafaf9;
+  color: #252a28;
+  box-shadow: 0 6px 22px rgb(0 0 0 / 12%);
+}
+
+.frame-status button {
+  flex: none;
+  padding: 5px 9px;
+  border: 1px solid #8b8d88;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
 
 .selection-action {
   position: fixed;

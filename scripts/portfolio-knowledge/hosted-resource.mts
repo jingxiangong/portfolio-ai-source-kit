@@ -4,6 +4,7 @@ import { BlockList } from "node:net";
 import type { ResponseForRequest } from "puppeteer";
 import { hostedPortfolioOrigin } from "../../lib/knowledge/hosted-origin";
 import { launchBrowser } from "./anonymous-browser.mjs";
+import { crawlerUserAgent } from "./robots-policy";
 
 const nonPublic = new BlockList();
 for (const [network, length] of [
@@ -20,6 +21,17 @@ export function launchHostedPortfolioBrowser() {
   ]);
 }
 
+export class HostedResourceHttpError extends Error {
+  #location?: string;
+
+  constructor(readonly status: number, location?: string) {
+    super(`The source returned HTTP ${status}. Use its final anonymous HTTP 200 URL.`);
+    this.#location = location;
+  }
+
+  get location() { return this.#location; }
+}
+
 export async function hostedResourceLoader(value: string) {
   const origin = hostedPortfolioOrigin(value);
   const { hostname } = new URL(origin);
@@ -30,6 +42,7 @@ export async function hostedResourceLoader(value: string) {
   const address = addresses[0].address;
   const maxResourceBytes = 2 * 1024 * 1024;
   const maxCaptureBytes = 32 * 1024 * 1024;
+  const maxResources = 512;
   let received = 0;
   const responses = new Map<string, Promise<Partial<ResponseForRequest>>>();
 
@@ -38,15 +51,16 @@ export async function hostedResourceLoader(value: string) {
     if (url.origin !== origin || url.username || url.password) throw new Error("Resource outside the configured portfolio origin");
     const existing = responses.get(url.href);
     if (existing) return existing;
+    if (responses.size >= maxResources || received >= maxCaptureBytes) throw new Error("The capture resource limit was exceeded");
 
     const response = new Promise<Partial<ResponseForRequest>>((resolve, reject) => {
       const request = get(url, {
         family: 4, agent: false, lookup: (_name, _options, callback) => callback(null, address, 4),
-        headers: { "Accept-Encoding": "identity", "User-Agent": "PortfolioAI/1.0" }, signal: AbortSignal.timeout(12000),
+        headers: { "Accept-Encoding": "identity", "User-Agent": crawlerUserAgent }, signal: AbortSignal.timeout(12000),
       }, result => {
         if (result.statusCode !== 200) {
           result.destroy();
-          reject(new Error(`The source returned HTTP ${result.statusCode}. Use its final anonymous HTTP 200 URL.`));
+          reject(new HostedResourceHttpError(result.statusCode ?? 0, result.headers.location));
           return;
         }
         if (result.headers["content-encoding"] && result.headers["content-encoding"] !== "identity") {

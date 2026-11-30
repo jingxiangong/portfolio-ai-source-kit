@@ -1,14 +1,19 @@
 import type { Browser, Page, ResponseForRequest } from "puppeteer";
-import { knowledgeLanguage, knowledgePath, normalizeKnowledgeSource, validateSourcePlan } from "../../lib/knowledge/contract";
-import { hostedPortfolioOrigin } from "../../lib/knowledge/hosted-origin";
-import { captureSitePage } from "../../lib/knowledge/rendered";
+import { buildKnowledgeCorpus, knowledgeLanguage, knowledgePath, normalizeKnowledgeSource, validateSourcePlan, type KnowledgeSource } from "../../lib/knowledge/contract";
+import { hostedPathExcluded, hostedPortfolioOrigin } from "../../lib/knowledge/hosted-origin";
+import type { PublicLink } from "../../lib/knowledge/published-links";
+import { captureSitePage, verifyPublishedPage } from "../../lib/knowledge/rendered";
 import { localPreviewOrigin, withAnonymousPortfolioPage } from "./anonymous-browser.mjs";
+import { HostedResourceHttpError } from "./hosted-resource.mts";
+import { crawlerUserAgent, parseRobotsPolicy } from "./robots-policy";
 
 type LoadResource = (url: string) => Promise<Partial<ResponseForRequest>>;
-type Candidate = Pick<Extract<ReturnType<typeof normalizeKnowledgeSource>, { access: "public" }>, "access" | "page"> & { sections: number };
+type Candidate = { source: Extract<KnowledgeSource, { access: "public" }>; sections: number; links: PublicLink[] };
 
 const skipReason = {
   restricted: "Restricted or utility route.",
+  excluded: "Excluded by the portfolio configuration.",
+  robots: "Disallowed by robots.txt.",
   url: "Unsupported page URL.",
   query: "Unsupported query parameters on this link (values omitted).",
   noindex: "Excluded by noindex.",
@@ -26,7 +31,7 @@ const skipReason = {
 type SkipReason = typeof skipReason[keyof typeof skipReason];
 type Inspection = { links: string[]; limitReached?: boolean } & ({ source: Candidate } | { reason: SkipReason });
 type DiscoveryReport = {
-  candidates: { path: string; title: string; language: Candidate["page"]["language"]; sections: number }[];
+  candidates: { path: string; title: string; language: Candidate["source"]["page"]["language"]; sections: number }[];
   skipped: { path: string; reason: SkipReason }[];
   limitReached: boolean;
 };
@@ -39,9 +44,9 @@ const utilityRoute = /^\/(?:admin|account|auth|dashboard|drafts?|login|logout|pr
 const sitemapPath = /^\/(?:[a-z0-9_-]+\/)*(?:[a-z0-9._-]+\.xml|sitemap(?:[-_][a-z0-9_-]+)?)$/iu;
 const reservedPath = /^\/(?:api|_next|private|\.portfolio-knowledge)(?:\/|$)/iu;
 
-function sameOriginUrl(value: string, origin: string) {
+function sameOriginUrl(value: string, origin: string, base = origin) {
   try {
-    const url = new URL(value, origin);
+    const url = new URL(value, base);
     if ((url.protocol === "https:" || url.protocol === "http:") && url.origin === origin && !url.username && !url.password) return url;
   } catch { /* A malformed link is not a candidate. */ }
 }
@@ -67,62 +72,88 @@ function pagePath(value: string, origin: string) {
 }
 
 async function readMetadata(url: string, contentType: RegExp, loadResource?: LoadResource) {
-  try {
-    if (loadResource) {
-      const resource = await loadResource(url);
-      if (resource.status !== 200 || !contentType.test(resource.contentType ?? "") || !resource.body) return "";
-      if (typeof resource.body === "string") return Buffer.byteLength(resource.body) <= maxMetadataBytes ? resource.body : "";
-      return resource.body.byteLength <= maxMetadataBytes ? Buffer.from(resource.body).toString("utf8") : "";
+  if (loadResource) {
+    const resource = await loadResource(url);
+    if (resource.status !== 200) {
+      const location = Object.entries(resource.headers ?? {}).find(([name]) => name.toLowerCase() === "location")?.[1];
+      throw new HostedResourceHttpError(resource.status ?? 0, Array.isArray(location) ? location[0] : location);
     }
+    if (!contentType.test(resource.contentType ?? "") || !resource.body) return "";
+    if (Buffer.byteLength(resource.body) > maxMetadataBytes) throw new Error("Metadata size limit exceeded");
+    return typeof resource.body === "string" ? resource.body : Buffer.from(resource.body).toString("utf8");
+  }
 
-    const response = await fetch(url, {
-      redirect: "error", signal: AbortSignal.timeout(5_000), headers: { "User-Agent": "PortfolioAI/1.0" },
-    });
-    if (response.status !== 200 || !contentType.test(response.headers.get("content-type") ?? "")) {
-      await response.body?.cancel();
-      return "";
-    }
-    const reader = response.body?.getReader();
-    if (!reader) return "";
-    const chunks: Uint8Array[] = [];
-    let bytes = 0;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return Buffer.concat(chunks).toString("utf8");
-      bytes += value.byteLength;
-      if (bytes > maxMetadataBytes) {
-        await reader.cancel();
-        return "";
-      }
-      chunks.push(value);
-    }
-  } catch {
+  const response = await fetch(url, {
+    redirect: "manual", signal: AbortSignal.timeout(5_000), headers: { "User-Agent": crawlerUserAgent },
+  });
+  if (response.status !== 200 || !contentType.test(response.headers.get("content-type") ?? "")) {
+    await response.body?.cancel();
+    if (response.status !== 200) throw new HostedResourceHttpError(response.status, response.headers.get("location") ?? undefined);
     return "";
+  }
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return Buffer.concat(chunks).toString("utf8");
+    bytes += value.byteLength;
+    if (bytes > maxMetadataBytes) {
+      await reader.cancel();
+      throw new Error("Metadata size limit exceeded");
+    }
+    chunks.push(value);
   }
 }
 
-async function readSitemaps(browser: Browser, origin: string, offerLink: (value: string) => void, loadResource?: LoadResource) {
+async function readRobots(origin: string, loadResource?: LoadResource) {
+  let url = origin + "/robots.txt";
+  for (let redirects = 0; redirects <= 5; redirects++) {
+    try {
+      return parseRobotsPolicy(await readMetadata(url, /^text\/plain(?:;|$)/iu, loadResource));
+    } catch (error) {
+      if (error instanceof HostedResourceHttpError) {
+        if (error.status === 404 || error.status === 410) return parseRobotsPolicy("");
+        if ([301, 302, 303, 307, 308].includes(error.status) && error.location) {
+          const destination = sameOriginUrl(error.location, origin, url);
+          if (destination && !destination.search && !destination.hash && destination.href.length <= 1024 &&
+              !reservedPath.test(destination.pathname) && !utilityRoute.test(destination.pathname)) {
+            url = destination.href;
+            continue;
+          }
+        }
+      }
+      const status = error instanceof HostedResourceHttpError && error.status ? ` (HTTP ${error.status})` : "";
+      throw new Error(`Automatic discovery could not read robots.txt from the configured site${status}`);
+    }
+  }
+  throw new Error("Automatic discovery stopped after too many robots.txt redirects");
+}
+
+async function readSitemaps(browser: Browser, origin: string, robots: Awaited<ReturnType<typeof readRobots>>,
+  offerLink: (value: string) => void, loadResource?: LoadResource) {
   const sitemaps = new Set<string>();
   let limitReached = false;
   function queue(value: string) {
     const url = sameOriginUrl(value, origin);
     if (url && !url.hash && !url.search && url.href.length <= 1024 && sitemapPath.test(url.pathname) &&
-        !reservedPath.test(url.pathname) && !utilityRoute.test(url.pathname) && !sitemaps.has(url.href)) {
+        !reservedPath.test(url.pathname) && !utilityRoute.test(url.pathname) && robots.allows(url.pathname) && !sitemaps.has(url.href)) {
       if (sitemaps.size >= maxSitemaps) { limitReached = true; return; }
       sitemaps.add(url.href);
     }
   }
 
-  const robots = await readMetadata(origin + "/robots.txt", /^text\/plain(?:;|$)/iu, loadResource);
   queue("/sitemap.xml");
-  for (const match of robots.matchAll(/^\s*sitemap:\s*(\S+)\s*$/gimu)) queue(match[1]);
+  for (const sitemap of robots.sitemaps) queue(sitemap);
+  if (!sitemaps.size) return false;
 
   const context = await browser.createBrowserContext();
   try {
     const page = await context.newPage();
     const pending = sitemaps.values();
     for (const url of pending) {
-      const xml = await readMetadata(url, /^(?:application\/xml|text\/xml|text\/plain)(?:;|$)/iu, loadResource);
+      const xml = await readMetadata(url, /^(?:application\/xml|text\/xml|text\/plain)(?:;|$)/iu, loadResource).catch(() => "");
       if (!xml || /<!DOCTYPE/iu.test(xml)) continue;
       const sitemap = await page.evaluate((source, limit) => {
         const root = new DOMParser().parseFromString(source, "application/xml").documentElement;
@@ -150,15 +181,16 @@ async function readSitemaps(browser: Browser, origin: string, offerLink: (value:
 }
 
 async function inspectCandidate(browser: Browser, origin: string, path: string, loadResource?: LoadResource): Promise<Inspection> {
-  return withAnonymousPortfolioPage(browser, origin, origin + path, async (page: Page): Promise<Inspection> => {
-    const details = await page.evaluate(limit => {
-      const flags = Array.from(document.querySelectorAll('meta[name="robots" i],meta[name="googlebot" i]'))
+  const mode = loadResource ? "hosted" : "local-preview";
+  return withAnonymousPortfolioPage(browser, origin, origin + path, async (page: Page, headers): Promise<Inspection> => {
+    const details = await page.evaluate((limit, headerFlags) => {
+      const flags = Array.from(document.querySelectorAll('meta[name="robots" i],meta[name="googlebot" i],meta[name="portfolioai" i]'))
         .map(meta => meta.getAttribute("content") ?? "").join(" ");
       const links: string[] = [];
       const language = document.documentElement.lang.toLowerCase().split("-")[0];
       if (/\b(?:noindex|none)\b/iu.test(flags)) return { links, language, blocked: "noindex" } as const;
       if (document.querySelector('[data-portfolio-access="protected"], input[type="password"]')) return { links, language, blocked: "protected" } as const;
-      if (/\bnofollow\b/iu.test(flags)) return { links, language };
+      if (/\bnofollow\b/iu.test(`${flags} ${headerFlags}`)) return { links, language };
       for (const link of document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
         if (link.closest('[download],[rel~="nofollow" i],[hidden],[inert],[aria-hidden="true" i]') ||
             !link.getClientRects().length ||
@@ -168,7 +200,7 @@ async function inspectCandidate(browser: Browser, origin: string, path: string, 
         links.push(link.href);
       }
       return { links, language };
-    }, maxPages * 4);
+    }, maxPages * 4, headers["x-robots-tag"] ?? "");
     const { links, limitReached } = details;
     const result = { links, limitReached };
     if (details.blocked) return { ...result, reason: skipReason[details.blocked] };
@@ -177,16 +209,18 @@ async function inspectCandidate(browser: Browser, origin: string, path: string, 
       const rendered = await captureSitePage(page, path);
       if (rendered.access === "public" && rendered.format === "rendered" &&
           Array.isArray(rendered.sections) && !rendered.sections.length) return { ...result, reason: skipReason.text };
-      const source = normalizeKnowledgeSource(rendered);
-      return source.access === "public"
-        ? { ...result, source: { access: source.access, page: source.page, sections: source.sections.length } }
-        : { ...result, reason: skipReason.protected };
+      if (rendered.access === "protected") return { ...result, reason: skipReason.protected };
+      const normalized = normalizeKnowledgeSource(rendered);
+      if (normalized.access === "protected") return { ...result, reason: skipReason.protected };
+      const publishedLinks = await verifyPublishedPage(page, origin, normalized, mode);
+      const source = { access: "public", format: "rendered", page: normalized.page, sections: normalized.sections } as const;
+      return { ...result, source: { source, sections: normalized.sections.length, links: publishedLinks } };
     } catch (error) {
       if (error instanceof Error && error.message.includes("Missing visible public main content")) return { ...result, reason: skipReason.text };
       if (error instanceof Error && error.message === "Source URL language does not match metadata") return { ...result, reason: skipReason.languageMismatch };
       return { ...result, reason: skipReason.metadata };
     }
-  }, loadResource ? "hosted" : "local-preview", loadResource, {
+  }, mode, loadResource, {
     navigationTimeout: 8_000, contentTimeout: 3_500, allowEmpty: true, requireHtml: true,
   });
 }
@@ -201,10 +235,11 @@ function navigationReason(error: unknown): SkipReason {
   return skipReason.access;
 }
 
-export async function discoverPortfolioSources(browser: Browser, value: string, loadResource?: LoadResource): Promise<DiscoveryReport> {
+async function scanPortfolio(browser: Browser, value: string, loadResource?: LoadResource, excludePaths: readonly string[] = []) {
   const origin = loadResource ? hostedPortfolioOrigin(value) : localPreviewOrigin(value);
-  const queued = ["/"];
-  const seen = new Set(queued);
+  const robots = await readRobots(origin, loadResource);
+  const queued: string[] = [];
+  const seen = new Set<string>();
   const accepted: Candidate[] = [];
   const skipped: DiscoveryReport["skipped"] = [];
   const rejectedLinks = new Set<string>();
@@ -213,7 +248,9 @@ export async function discoverPortfolioSources(browser: Browser, value: string, 
   function offerLink(value: string) {
     const candidate = pagePath(value, origin);
     if (!candidate) return;
-    const { path, reason } = candidate;
+    const { path } = candidate;
+    const reason = candidate.reason ?? (hostedPathExcluded(path, excludePaths) ? skipReason.excluded : undefined)
+      ?? (robots.allows(path) ? undefined : skipReason.robots);
     if (reason) {
       if (path.length > 240 || rejectedLinks.has(path)) return;
       if (rejectedLinks.size >= maxPages) { limitReached = true; return; }
@@ -227,13 +264,20 @@ export async function discoverPortfolioSources(browser: Browser, value: string, 
     queued.push(path);
   }
 
-  const sitemapsLimited = await readSitemaps(browser, origin, offerLink, loadResource);
+  offerLink("/");
+  const sitemapsLimited = await readSitemaps(browser, origin, robots, offerLink, loadResource);
   limitReached ||= sitemapsLimited;
+
+  const loadAllowedResource = loadResource && ((value: string) => {
+    const url = new URL(value);
+    if (!robots.allows(url.pathname + url.search)) throw new Error("Resource disallowed by robots.txt");
+    return loadResource(value);
+  });
 
   for (let index = 0; index < queued.length;) {
     const paths = queued.slice(index, index + batchSize);
     index += paths.length;
-    const batch = await Promise.allSettled(paths.map(path => inspectCandidate(browser, origin, path, loadResource)));
+    const batch = await Promise.allSettled(paths.map(path => inspectCandidate(browser, origin, path, loadAllowedResource)));
     for (const [batchIndex, result] of batch.entries()) {
       const path = paths[batchIndex];
       if (result.status !== "fulfilled") {
@@ -244,7 +288,7 @@ export async function discoverPortfolioSources(browser: Browser, value: string, 
       limitReached ||= Boolean(inspection.limitReached);
       if ("source" in inspection) {
         try {
-          validateSourcePlan([...accepted, inspection.source]);
+          validateSourcePlan([...accepted.map(candidate => candidate.source), inspection.source.source]);
           accepted.push(inspection.source);
         } catch (error) {
           const duplicateProject = error instanceof Error && error.message.startsWith("Duplicate case study for ");
@@ -256,7 +300,29 @@ export async function discoverPortfolioSources(browser: Browser, value: string, 
       for (const link of inspection.links) offerLink(link);
     }
   }
-  const candidates = accepted.map(({ page, sections }) => ({ path: page.url, title: page.title, language: page.language, sections }));
+  const candidates = accepted.map(({ source: { page }, sections }) => ({ path: page.url, title: page.title, language: page.language, sections }));
   const comparePaths = (a: { path: string }, b: { path: string }) => a.path < b.path ? -1 : Number(a.path > b.path);
-  return { candidates: candidates.sort(comparePaths), skipped: skipped.sort(comparePaths), limitReached };
+  const report = { candidates: candidates.sort(comparePaths), skipped: skipped.sort(comparePaths), limitReached };
+  return { accepted, report, robots };
+}
+
+export async function discoverPortfolioSources(browser: Browser, value: string, loadResource?: LoadResource): Promise<DiscoveryReport> {
+  return (await scanPortfolio(browser, value, loadResource)).report;
+}
+
+export async function buildDiscoveredCorpus(browser: Browser, origin: string, loadResource: LoadResource, excludePaths: readonly string[]) {
+  const { accepted, report, robots } = await scanPortfolio(browser, origin, loadResource, excludePaths);
+  if (!accepted.length) {
+    throw new Error("Automatic discovery found no eligible public pages. Check the site's robots.txt, sitemap, and visible main content");
+  }
+  const protectedPaths = new Set(report.skipped.filter(({ reason }) => reason === skipReason.protected || reason === skipReason.noindex).map(({ path }) => path));
+  const linksByPage = new Map(accepted.map(({ source, links }) => [source.page.url, links.filter(({ href }) => {
+    const url = new URL(href, origin);
+    if (url.origin !== origin) return true;
+    const pathname = url.pathname.replace(/\/$/u, "") || "/";
+    return !hostedPathExcluded(pathname, excludePaths) && !protectedPaths.has(pathname + url.search) &&
+      !utilityRoute.test(pathname) && robots.allows(url.pathname + url.search);
+  })]));
+  const corpus = await buildKnowledgeCorpus(accepted.map(candidate => candidate.source), "hosted", async ({ page }) => linksByPage.get(page.url));
+  return { corpus, report };
 }

@@ -14,7 +14,7 @@ Keep production secrets scoped to Production. Enable Vercel System Environment V
 
 ### Withdraw an approved page
 
-Remove the page from your source list or manifest, then rebuild and check the same question and citation. Hosted rejects a snapshot from a different site or source-list configuration. If you need an immediate takedown, disable access to the assistant at your hosting boundary and remove its embed. Setting `PORTFOLIO_HOSTED_ENABLED=0` and redeploying disables the current chat and embed. Protect or remove previously deployed versions containing the old snapshot and verify that their URLs cannot serve the withdrawn data.
+For automatic discovery, add the path to `PORTFOLIO_SOURCE_EXCLUDE_PATHS`. For curated sources, remove the page from the path list or manifest. Rebuild and check `/setup` and the same question and citation. Hosted rejects snapshots built for a different site or source configuration. If you need an immediate takedown, disable access to the assistant at your hosting boundary and remove its embed. Setting `PORTFOLIO_HOSTED_ENABLED=0` and redeploying disables the current chat and embed. Protect or remove previously deployed versions containing the old snapshot and verify that their URLs cannot serve the withdrawn data.
 
 ## Protect requests and model spending
 

@@ -1,7 +1,7 @@
 {
   "$schema": "https://ui.shadcn.com/schema/registry.json",
   "name": "portfolio-ai-source-kit",
-  "homepage": "https://example.invalid/portfolio-ai",
+  "homepage": "https://github.com/vincentlow02/portfolio-ai-source-kit",
   "items": [
     {
       "name": "portfolio-ai",

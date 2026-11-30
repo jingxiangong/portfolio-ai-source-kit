@@ -1,10 +1,12 @@
 import type { PortfolioCorpus } from "../portfolio-knowledge";
 import type { EmbeddingProvider } from "./embeddings";
+import type { retrievalMode } from "./embedding-model.mjs";
 import type { ResponseLanguage } from "./language";
 
 export type PortfolioChatConfig = {
   ownerName: string;
   embedding?: EmbeddingProvider;
+  retrievalMode?: ReturnType<typeof retrievalMode>;
   allowedPublicModels?: readonly string[];
   ownerAliases?: readonly string[];
   projectAliases?: Readonly<Record<string, readonly string[]>>;

@@ -77,8 +77,8 @@ const localEmbedding: EmbeddingProvider = {
   },
 };
 
-export function embeddingProvider(custom?: EmbeddingProvider): EmbeddingProvider | null {
-  return retrievalMode() === "keyword" ? null : custom ?? localEmbedding;
+export function embeddingProvider(custom?: EmbeddingProvider, mode = retrievalMode()): EmbeddingProvider | null {
+  return mode === "keyword" ? null : custom ?? localEmbedding;
 }
 
 /** Compatibility helper for direct retrieval diagnostics. Use the provider for indexing. */

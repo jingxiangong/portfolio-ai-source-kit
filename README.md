@@ -1,39 +1,31 @@
 # Portfolio AI source kit
 
-Add a source-cited chat assistant to the portfolio you already have. You deploy the assistant in your own account, choose which public pages it reads, and add one script to your site. The starter setup answers with excerpts from a private knowledge snapshot and needs no model API key or database.
+Add a source-cited chat assistant to the portfolio you already have. The assistant discovers public pages when it builds and answers questions with excerpts and links back to your site. The default setup needs no model API key or database.
 
 ## Hosted assistant
 
-Use your existing public HTTPS portfolio. Your site needs to allow a custom script and a cross-origin iframe. The assistant runs in a separate Vercel project, so your portfolio can use any framework that meets these requirements. [Supported sources](docs/integration.md#knowledge-sources)
+You need a published HTTPS portfolio that allows custom scripts and embedded frames. The assistant runs in its own Vercel project. [Supported sources](docs/integration.md#knowledge-sources)
 
-1. **Choose your pages.** Open your homepage and one public project page in a private browser window. Confirm that both direct URLs open and show the text you want the assistant to use. Write down the paths, such as `/` and `/work/trail-map`. If you need help finding pages, use [source discovery](docs/integration.md#knowledge-sources) to review candidate pages and skipped paths.
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fvincentlow02%2Fportfolio-ai-source-kit&project-name=portfolio-ai-assistant&repository-name=portfolio-ai-assistant&env=PORTFOLIO_SITE_ORIGIN&envDescription=Enter%20your%20public%20HTTPS%20portfolio%20homepage%20address.)
 
-2. **Configure and deploy the assistant.** Import the release commit into your own GitHub repository, then connect it to a separate Vercel project in your account. Use the Next.js preset, Node.js 24 and the provided build command. Set these variables on the **assistant** project. Enter your portfolio's HTTPS origin without a path or trailing slash, and use the paths you approved.
+1. **Deploy the assistant.** Select **Deploy with Vercel**, choose your Vercel scope, and create the Git repository when prompted. Enter your portfolio homepage address exactly as it appears in your browser. Include `https://` and any `www` prefix. A trailing `/` is fine. Keep the Next.js preset and the included build settings if you import a copy of the source yourself. [Vercel Hobby setup](docs/integration.md#vercel-hobby-setup)
 
-   ```dotenv
-   PORTFOLIO_SITE_ORIGIN=https://portfolio.example.com
-   PORTFOLIO_SOURCE_PATHS=/,/work/trail-map
-   PORTFOLIO_RETRIEVAL_MODE=keyword
-   PORTFOLIO_HOSTED_MODEL=0
-   ```
+   | Name | Example value |
+   | --- | --- |
+   | `PORTFOLIO_SITE_ORIGIN` | `https://portfolio.example.com` |
 
-   This preset uses keyword search and cited excerpts. The build skips the embedding model download. Deploy, verify that the build log lists the approved pages and their indexed passages, and configure per-IP request limits before exposing the chat publicly. [Vercel Hobby setup](docs/integration.md#vercel-hobby-setup) · [Request limits](docs/security.md#limit-public-chat-requests)
+2. **Review the sources.** After the build finishes, open `/setup` on the assistant's public production domain, for example `https://your-assistant.vercel.app/setup`. Review the indexed pages and click **Test your assistant**. Ask about a fact on a page listed there, then open the cited source. Keyword search and excerpt answers work immediately. [Troubleshoot missing pages](docs/integration.md#hosted-setup)
 
-3. **Embed it on your portfolio.** Replace the example URL below with your assistant's public deployment URL. Add the script before `</body>` or in your site's custom code settings, then publish the portfolio.
-
-   ```html
-   <script src="https://your-assistant.example.com/embed.js" referrerpolicy="strict-origin" defer></script>
-   ```
-
-4. **Verify the first answer.** Open your portfolio and click **Ask about this portfolio**. Ask about a fact on an approved project page, expand **Sources**, and check the cited passage. Try a visitor’s wording for the same fact, then ask about an unpublished fact. The latter should return insufficient information. If paraphrases or questions in other languages often miss an available fact, try `hybrid` retrieval with the same questions. Both modes support excerpts without a model API key.
+3. **Connect your portfolio.** Copy the script from `/setup`. Add it before `</body>` or in your website builder's custom code settings, then publish your portfolio. Open it in a private browser window, click **Ask about this portfolio**, and check the same answer and citation. [Public chat request limits](docs/security.md#limit-public-chat-requests)
 
 ### Customize and optimize
 
 | If you want to… | Start here |
 | --- | --- |
 | Match the chat UI to your portfolio | Share `components/portfolio-chat/` and the [UI customization prompt](components/portfolio-chat/UI_CUSTOMIZATION.md) with your coding assistant. |
-| Fix missing, outdated, or incorrect sources | Edit the published pages or approved paths, rebuild the assistant, and check the citation for the same question. [Maintain your sources](docs/integration.md#customize-your-knowledge-base) · [Automatic refresh](docs/integration.md#automatic-knowledge-refresh) |
-| Keep a large portfolio practical to deploy | Start with your key pages and expand after checking build time and indexed passage count. Keyword mode is available for hosts with tighter resource limits. [Hosting limits and retrieval](docs/integration.md#hosting-limits-and-retrieval) |
+| Choose which pages to index | Add exclusions, specify an exact list of paths, or use a source manifest. [Source settings](docs/integration.md#knowledge-sources) |
+| Refresh after a portfolio update | Publish the edited pages, then redeploy the assistant or connect a Deploy Hook to your publishing workflow. [Automatic refresh](docs/integration.md#automatic-knowledge-refresh) |
+| Improve paraphrase and cross-language matching | Set `PORTFOLIO_RETRIEVAL_MODE=hybrid` to use local embeddings alongside keyword search. [Hosting limits and retrieval](docs/integration.md#hosting-limits-and-retrieval) |
 | Add generated answers | Connect your own model account and configure its quota. Compare the same questions in excerpts and model mode. [Model setup](#optional-model-replies) |
 | Manage public chat traffic | [Configure per-IP limits](docs/security.md#limit-public-chat-requests) and review rule matches before tuning the threshold. |
 | Review visitor questions and replies | [Enable private question logging](docs/security.md#optional-hosted-question-logging) in your own Supabase project. |

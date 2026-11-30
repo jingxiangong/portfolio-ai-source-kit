@@ -105,7 +105,7 @@ async function servePreview(port: number, useModel: boolean) {
       const result = followUp ? widgetFollowUpReply(corpus, followUp) : modelReply
         ? await modelReply(messages, language, quote, { page, signal: controller.signal, timing })
         : await excerptReply(corpus, messages, language, quote, page, timing);
-      sendJson(response, 200, widgetResponse(result, portfolioOrigin, { corpus, language }));
+      sendJson(response, 200, widgetResponse(result, portfolioOrigin, followUp ? undefined : { corpus, language, question: messages.at(-1)!.content }));
     } catch (error) {
       const message = modelReply ? describeModelFailure(error) : "The preview could not look up that question.";
       if (modelReply) console.warn(`Model preview: ${message}`);

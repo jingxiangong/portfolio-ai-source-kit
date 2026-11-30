@@ -20,7 +20,7 @@ async function inspectPublishedPage(page: Page, language: string, title: string,
   includeLinks?: boolean;
 } = {}) {
   return page.evaluate(({ language, title, expected, localPreview, includeLinks }) => {
-    const robots = Array.from(document.querySelectorAll('meta[name="robots" i],meta[name="googlebot" i]'));
+    const robots = Array.from(document.querySelectorAll('meta[name="robots" i],meta[name="googlebot" i],meta[name="portfolioai" i]'));
     if (document.documentElement.lang.toLowerCase().split("-")[0] !== language ||
         document.querySelector('[data-portfolio-access="protected"],input[type="password"]') ||
         robots.some(meta => /\b(?:noindex|none)\b/iu.test(meta.getAttribute("content") ?? ""))) {
@@ -142,21 +142,21 @@ type CaptureMode = "published" | "local-preview" | "hosted";
 type LoadResource = (url: string) => Promise<Partial<ResponseForRequest>>;
 
 export function verifyInBrowser(browser: Browser, origin: string, mode: CaptureMode = "published", loadResource?: LoadResource): VerifyPublishedDocument {
-  return ({ page: source, sections }) => {
-    const url = originUrl(origin, source.url);
-    return withAnonymousPortfolioPage(browser, origin, url, async (page: Page) => {
-      const { missing, linkSurfaces } = await inspectPublishedPage(page, source.language, source.title, {
-        expected: sections, localPreview: mode !== "published", includeLinks: source.publicLinks?.length !== 0 || Boolean(source.publicContacts),
-      });
-      if (missing) throw new Error("Source text or section anchor is not visible in the published page: " + source.url);
-      const published = readPublishedLinks(linkSurfaces, origin, source.language);
-      if (source.publicLinks?.some(link => !published.some(actual => actual.href === link.href && actual.label === link.label)) ||
-          legacyContactLinks(source.publicContacts, source.language).some(link => !hasLegacyContact(link, published))) {
-        throw new Error("Link is not visible in the published page: " + source.url);
-      }
-      return published;
-    }, mode, loadResource);
-  };
+  return document => withAnonymousPortfolioPage(browser, origin, originUrl(origin, document.page.url),
+    page => verifyPublishedPage(page, origin, document, mode), mode, loadResource);
+}
+
+export async function verifyPublishedPage(page: Page, origin: string, { page: source, sections }: Parameters<VerifyPublishedDocument>[0], mode: CaptureMode) {
+  const { missing, linkSurfaces } = await inspectPublishedPage(page, source.language, source.title, {
+    expected: sections, localPreview: mode !== "published", includeLinks: source.publicLinks?.length !== 0 || Boolean(source.publicContacts),
+  });
+  if (missing) throw new Error("Source text or section anchor is not visible in the published page: " + source.url);
+  const published = readPublishedLinks(linkSurfaces, origin, source.language);
+  if (source.publicLinks?.some(link => !published.some(actual => actual.href === link.href && actual.label === link.label)) ||
+      legacyContactLinks(source.publicContacts, source.language).some(link => !hasLegacyContact(link, published))) {
+    throw new Error("Link is not visible in the published page: " + source.url);
+  }
+  return published;
 }
 
 export async function capturePublishedSource(browser: Browser, origin: string, metadata: z.input<typeof pageMetadata>,

@@ -28,13 +28,13 @@ flowchart LR
 
 ## 1. Publish knowledge
 
-An exact URL list is sufficient for Hosted and Vite preview. A manifest can combine rendered pages, Markdown, static MDX and JSON. An entry declares its public URL, language, page kind and, when applicable, a project ID and heading anchors. The publisher verifies anonymously that the declared text and anchors are visible at the same-origin URL. It excludes protected paths and their descendants, hidden content and indexing exclusions. File adapters read from the integration root. Static MDX accepts plain content with headings. Dynamic content can use the rendered adapter when it is available in the anonymous capture.
+Hosted discovers same-origin sources at build time using sitemaps and internal links. An exact URL list is available for Hosted and Vite preview. A manifest can combine rendered pages, Markdown, static MDX and JSON. An entry declares its public URL, language, page kind and, when applicable, a project ID and heading anchors. The publisher verifies anonymously that the declared text and anchors are visible at the same-origin URL. It excludes protected paths and their descendants, hidden content and indexing exclusions. File adapters read from the integration root. Static MDX accepts plain content with headings. Dynamic content can use the rendered adapter when it is available in the anonymous capture.
 
 Versioned chunks keep their project, language, section and canonical URL. On Hybrid builds the publisher encodes passage text in batches and writes base64-encoded Float32 vectors alongside the corpus in the same private artifact. The vector index records its version, model ID, dimensions and content hash. Next.js also binds the corpus to its Next build ID. Keep the artifact out of public directories and Git.
 
 Hosted reads `.portfolio-knowledge/hosted.json` from the deployed server bundle. Next.js reads `.portfolio-knowledge/corpus.json`, and the local widget reads `.portfolio-knowledge/local-preview.json`. The discovery report lists candidate pages and exclusions. The snapshot contains the approved passages, their source links, and any passage vectors used for answering questions.
 
-Hosted publishes a fresh snapshot on each assistant build. A publishing hook can trigger that build after the portfolio reports a successful production deployment. The approved source list controls what a refresh reads. A failed build leaves the last successful deployment serving. Native Next.js refreshes alongside the host build. Vite preview needs an explicit capture and restart.
+Hosted publishes a fresh snapshot on each assistant build. A publishing hook can trigger that build after the portfolio reports a successful production deployment. Each automatic refresh repeats discovery using the configured exclusions. With curated sources, it reads the configured path list or manifest. A failed build leaves the last successful deployment serving. Native Next.js refreshes alongside the host build. Vite preview needs an explicit capture and restart.
 
 ## 2. Retrieve and assemble evidence
 
@@ -48,14 +48,14 @@ The retriever uses weighted Reciprocal Rank Fusion to order qualified keyword an
 
 | Setting | Runtime behavior |
 | --- | --- |
-| Default / `PORTFOLIO_RETRIEVAL_MODE=hybrid` | BM25 and a pinned quantized multilingual MiniLM encoder. |
-| `PORTFOLIO_RETRIEVAL_MODE=keyword` | Local BM25 and lexical checks. The build and runtime skip embedding downloads and inference. Next.js file tracing excludes cached models and native embedding dependencies. |
+| `PORTFOLIO_RETRIEVAL_MODE=keyword` (Hosted default) | Local BM25 and lexical checks. The build and runtime skip embedding downloads and inference. Next.js file tracing excludes cached models and native embedding dependencies. |
+| `PORTFOLIO_RETRIEVAL_MODE=hybrid` (Native and local preview default) | BM25 and a pinned quantized multilingual MiniLM encoder. |
 
 Hosts extending the engine can provide an `EmbeddingProvider` through the Next.js publisher configuration and the server's `PortfolioChatConfig`. Use the same provider at publication and serving time. Its cache identity must change when the model, preprocessing or vector format changes. The interface takes query or passage text and returns finite unit-normalized vectors with fixed dimensions. It includes qualification thresholds because cosine score distributions vary by model. The shared retriever is the extension point for future candidate reranking. The shipped modes use in-process ranking and storage.
 
 ## 3. Answer and validate
 
-Excerpt and generated replies use the same retrieval engine. Sites using the default setup return Hybrid excerpts and server-owned source links without model credentials. Enabling generation adds a quota reservation and one provider call for supported requests. A clarification, unsafe request or insufficient evidence returns before that reservation. The generator receives approved passages, evidence identifiers and limited question context. The prompt treats these inputs as untrusted data and asks for structured claims, evidence keys and short follow-up suggestions.
+Excerpt and generated replies use the same retrieval engine. Hosted deployments return keyword excerpts and server-owned source links by default, without model credentials. Enabling generation adds a quota reservation and one provider call for supported requests. A clarification, unsafe request or insufficient evidence returns before that reservation. The generator receives approved passages, evidence identifiers and limited question context. The prompt treats these inputs as untrusted data and asks for structured claims, evidence keys and short follow-up suggestions.
 
 The server accepts evidence keys only from the current pack and rebuilds citation links from approved sources. It checks project scope, numbers, negation and personal contribution when supported by the available evidence. Selection questions require a verbatim match in an eligible passage. When Hosted cannot reserve quota or the provider fails, it can reuse that same pack for cited excerpts. The native Next.js endpoint retains its explicit HTTP errors for configured-model quota and provider failures.
 

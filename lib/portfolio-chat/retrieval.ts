@@ -388,7 +388,7 @@ const providerRetrievers = new WeakMap<EmbeddingProvider, ReturnType<typeof crea
 
 export function retrieveEvidence(corpus: PortfolioCorpus, messages: ChatMessage[], config = defaultPortfolioChatConfig,
   timing?: RetrievalTiming, scopedProjects?: readonly string[]) {
-  const provider = embeddingProvider(config.embedding);
+  const provider = embeddingProvider(config.embedding, config.retrievalMode);
   if (!provider) return keywordRetriever(corpus, messages, config, timing, scopedProjects);
   let retrieve = providerRetrievers.get(provider);
   if (!retrieve) {

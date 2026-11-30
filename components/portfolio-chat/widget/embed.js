@@ -14,6 +14,7 @@
   let selected = null;
   let queuedQuote = null;
   let previousOverflow;
+  let openTimeout;
 
   const stylesheet = document.createElement("link");
   stylesheet.rel = "stylesheet";
@@ -49,6 +50,16 @@
   frame.referrerPolicy = "strict-origin";
   frame.hidden = true;
 
+  const frameStatus = document.createElement("div");
+  frameStatus.className = "frame-status";
+  frameStatus.hidden = true;
+  const statusText = document.createElement("span");
+  statusText.setAttribute("role", "status");
+  const dismiss = document.createElement("button");
+  dismiss.type = "button";
+  dismiss.textContent = "Close chat";
+  frameStatus.append(statusText, dismiss);
+
   function post(message) { frame.contentWindow?.postMessage(message, url.origin); }
 
   function resize() {
@@ -69,16 +80,44 @@
   }
 
   function showPanel() {
-    frame.hidden = false;
     launcher.hidden = true;
     launcher.setAttribute("aria-expanded", "true");
-    if (!frame.hasAttribute("src")) frame.src = url.href;
+    if (!ready) {
+      if (!frame.isConnected) {
+        statusText.textContent = "Opening portfolio chat…";
+        frame.src = url.href;
+        shadow.append(frame);
+        openTimeout = window.setTimeout(() => {
+          frame.remove();
+          queuedQuote = null;
+          statusText.textContent = "Portfolio chat could not load. Close it and try again.";
+        }, 8_000);
+      }
+      frameStatus.hidden = false;
+      dismiss.focus({ preventScroll: true });
+      return;
+    }
+    clearTimeout(openTimeout);
+    frameStatus.hidden = true;
+    frame.hidden = false;
     resize();
     sendLayout(true);
-    if (ready && queuedQuote) {
+    if (queuedQuote) {
       post({ type: "portfolio-ai:quote", selection: queuedQuote });
       queuedQuote = null;
     }
+  }
+
+  function hidePanel() {
+    clearTimeout(openTimeout);
+    if (!ready) frame.remove();
+    queuedQuote = null;
+    frameStatus.hidden = true;
+    frame.hidden = true;
+    launcher.hidden = false;
+    launcher.setAttribute("aria-expanded", "false");
+    resize();
+    launcher.focus({ preventScroll: true });
   }
 
   function hideSelection() {
@@ -132,6 +171,7 @@
   }
 
   launcher.addEventListener("click", showPanel);
+  dismiss.addEventListener("click", hidePanel);
   selectionAction.addEventListener("pointerdown", event => event.preventDefault());
   selectionAction.addEventListener("click", () => {
     if (!selected) return;
@@ -142,7 +182,9 @@
   });
   document.addEventListener("selectionchange", showSelection);
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape") hideSelection();
+    if (event.key !== "Escape") return;
+    hideSelection();
+    if (!frameStatus.hidden) hidePanel();
   });
   window.addEventListener("scroll", hideSelection, true);
   window.addEventListener("resize", hideSelection);
@@ -154,16 +196,10 @@
   window.addEventListener("message", event => {
     if (event.origin !== url.origin || event.source !== frame.contentWindow) return;
     if (event.data?.type === "portfolio-ai:page-context") event.ports[0]?.postMessage(currentPage());
-    if (event.data?.type === "portfolio-ai:ready") { ready = true; if (!frame.hidden) showPanel(); }
-    if (event.data?.type === "portfolio-ai:close") {
-      frame.hidden = true;
-      launcher.hidden = false;
-      launcher.setAttribute("aria-expanded", "false");
-      resize();
-      launcher.focus({ preventScroll: true });
-    }
+    if (event.data?.type === "portfolio-ai:ready") { ready = true; if (launcher.hidden) showPanel(); }
+    if (event.data?.type === "portfolio-ai:close") hidePanel();
   });
 
-  shadow.append(stylesheet, launcher, selectionAction, frame);
+  shadow.append(stylesheet, launcher, selectionAction, frameStatus);
   document.body.append(host);
 })();
