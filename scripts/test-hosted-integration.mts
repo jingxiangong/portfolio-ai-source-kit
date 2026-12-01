@@ -40,6 +40,7 @@ const questionLogNotice = /<p\b[^>]*\bid="question-log-notice"[^>]*>/u;
 const questionLogPrefix = "question-log ";
 const timingPrefix = '{"event":"portfolio_ai_timing",';
 const rejectionEvent = "portfolio_ai_hosted_request_rejected";
+const revokedCredential = /sb_secret_revoked_(?:quota|log)_fixture|revoked-provider-fixture/u;
 const { selection } = hostedSourceSelection(env);
 type TimingEvent = { httpStatus: number; answerMode: string | null; answerStatus: string | null; fallbackReason: string | null };
 
@@ -98,7 +99,7 @@ async function captureSecond(paths: string, expected: number) {
 async function withHosted(mode: {
   model?: string;
   retrieval?: "keyword";
-  quota?: "unavailable";
+  quota?: "unavailable" | "single";
   firewall?: "ready" | "missing" | "unavailable";
   providerUnavailable?: boolean;
   withoutCredentials?: boolean;
@@ -147,13 +148,16 @@ async function withHosted(mode: {
   });
   const done = once(child, "close");
   let stderr = "";
+  let stdout = "";
   child.stderr.setEncoding("utf8").on("data", chunk => {
     stderr += chunk;
     process.stderr.write(chunk);
   });
   const timingEvents: TimingEvent[] = [];
   let partialLine = "";
-  if (mode.timing) child.stdout.setEncoding("utf8").on("data", chunk => {
+  child.stdout.setEncoding("utf8").on("data", chunk => {
+    stdout += chunk;
+    if (!mode.timing) return;
     const lines = (partialLine + chunk).split(/\r?\n/u);
     partialLine = lines.pop()!;
     for (const line of lines) if (line.startsWith(timingPrefix)) timingEvents.push(JSON.parse(line));
@@ -176,6 +180,7 @@ async function withHosted(mode: {
     if (child.exitCode === null && child.signalCode === null) child.kill();
     await done;
   }
+  assert.doesNotMatch(stdout + stderr, revokedCredential, "Upstream authorization errors must not emit runtime credentials");
   return stderr.split(/\r?\n/u)
     .filter(line => line.startsWith('{"event":"' + rejectionEvent + '",'))
     .map(line => JSON.parse(line) as unknown);
@@ -237,6 +242,7 @@ async function verifySetupModel(base: string, calls: () => Promise<string[]>,
   assert.ok(page.includes(explanation[expected]), `Setup should explain Model ${expected}`);
   assert.ok(page.includes('href="https://github.com/vincentlow02/portfolio-ai-source-kit/blob/main/docs/security.md#vercel-hobby-model-deployment"'));
   assert.doesNotMatch(page, /fixture-only|sb_secret_|sk-sp-fixture-token-plan|atlas-model\.invalid|qwen3\.7-flash|fixture\.supabase\.co|assistant-fixture\.vercel\.app|visitor@example\.test|inputTokens|outputTokens/u);
+  assert.doesNotMatch(page, revokedCredential);
   assert.deepEqual(await calls(), before, "Setup must not call a provider, reserve quota, or write usage");
   return page;
 }
@@ -481,6 +487,42 @@ try {
     assert.deepEqual(duplicates, []);
   });
 
+  await withHosted({ model: "1", questionLog: "enabled", quota: "single", timing: true, overrides: {
+    TEST_ATLAS_SHARED_SUPABASE: "1",
+    PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_URL: env.PORTFOLIO_AI_QUOTA_SUPABASE_URL,
+    PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_SECRET_KEY: env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY,
+  } }, async (base, calls, timings) => {
+    await verifySetupModel(base, calls, "Configured");
+    const question = "How did Lantern test tactile signs?";
+    for (const expected of [false, true]) {
+      const reply = await ask(base, question);
+      assert.equal(reply.status, 200);
+      const { answer, excerptFallback = false } = await reply.json();
+      assert.match(answer, /six libraries/u);
+      assert.equal(excerptFallback, expected);
+      await waitForQuestionLogs(calls, expected ? 2 : 1);
+    }
+    const traffic = await calls();
+    assert.deepEqual(traffic.filter(call => !call.startsWith(questionLogPrefix)), ["supabase", "qwen", "supabase"]);
+    const statuses = traffic.filter(call => call.startsWith(questionLogPrefix))
+      .map(call => JSON.parse(call.slice(questionLogPrefix.length)).answer_status);
+    assert.deepEqual(statuses, ["answered", "excerpt_fallback"]);
+    assert.deepEqual(await hostedOutcomes(timings, 2), [
+      [200, "model", "answered", null], [200, "excerpt", "excerpt_fallback", "quota_denied"],
+    ]);
+  });
+
+  await withHosted({ model: "1", questionLog: "enabled", overrides: {
+    PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_SECRET_KEY: "sb_secret_revoked_log_fixture",
+  } }, async (base, calls) => {
+    const response = await ask(base, "How did Lantern test tactile signs?");
+    assert.equal(response.status, 200);
+    const body = await response.text();
+    assert.doesNotMatch(body, revokedCredential);
+    assert.deepEqual(JSON.parse(body).sources, [{ section: "Research", href: origin + "/work/lantern#research" }]);
+    assert.deepEqual(await waitForQuestionLogs(calls, 1), ["supabase", "qwen", "question-log unauthorized"]);
+  });
+
   await withHosted({ model: "1", questionLog: "preview", timing: true }, async (base, calls, timings) => {
     await verifySetupModel(base, calls, "Not configured");
     const html = await (await fetch(base)).text();
@@ -509,6 +551,8 @@ try {
     [{ model: "1", firewall: "missing" }, ["firewall"], "quota_unavailable"],
     [{ model: "1", firewall: "unavailable" }, ["firewall"], "quota_unavailable"],
     [{ model: "1", firewall: "ready", providerUnavailable: true }, ["firewall", "qwen"], "model_provider"],
+    [{ model: "1", overrides: { QWEN_API_KEY: "revoked-provider-fixture" } }, ["supabase", "qwen"], "model_provider"],
+    [{ model: "1", overrides: { PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY: "sb_secret_revoked_quota_fixture" } }, ["supabase"], "quota_unavailable"],
     [{ model: "1", firewall: "ready", withoutCredentials: true }, [], "model_configuration"],
     [{ model: "1", firewall: "ready", overrides: { QWEN_API_KEY: "sk-sp-fixture-token-plan" } }, [], "model_configuration"],
   ] as const) {
@@ -517,7 +561,9 @@ try {
       const initialSetup = await verifySetupModel(base, calls, expected);
       const response = await ask(base, "How did Lantern test tactile signs?");
       assert.equal(response.status, 200);
-      assert.equal((await response.json()).answer, article);
+      const body = await response.text();
+      assert.doesNotMatch(body, revokedCredential);
+      assert.equal(JSON.parse(body).answer, article);
       assert.deepEqual(await calls(), expectedCalls);
       assert.deepEqual(await hostedOutcomes(timings, 1), [[200, "excerpt", reason === "model_configuration" ? "answered" : "excerpt_fallback", reason]]);
       assert.equal(await verifySetupModel(base, calls, expected), initialSetup);

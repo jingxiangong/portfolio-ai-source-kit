@@ -14,15 +14,19 @@ Keep production secrets scoped to the production runtime. Enable Vercel System E
 
 ### Vercel Hobby model deployment
 
+Use the Advanced GitHub Actions workflow for a Hosted installation that generates answers or stores questions. It uses a pinned Source Kit commit and the same runtime settings for every refresh. It supports staging and verification before the assistant's production domain is assigned. [Advanced Hosted Setup](advanced-setup.md)
+
 Use a Vercel Hobby project for eligible personal, non-commercial use. Start with an excerpt deployment to verify the public source capture and citations. Enable access to System Environment Variables in the project settings. Keep the edge per-IP limit on the chat route and use Supabase for model quota if your plan has one rate-limit rule. Configure the quota and provider spending controls before enabling generation. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Public chat limits](#limit-public-chat-requests) · [Quota and provider setup](#protect-requests-and-model-spending)
 
-1. Link a clean checkout to the assistant's Vercel project. Keep model keys, database keys and assistant tokens out of project or team variables inherited by the build and out of build env files. Vercel's Production variable scope selects the deployment environment. Project variables can still reach both the build and functions, including write-only Secret variables and legacy Sensitive variables. [Vercel project linking](https://vercel.com/docs/cli/link) · [Vercel environment variables](https://vercel.com/docs/environment-variables) · [Vercel Secret variables](https://vercel.com/docs/environment-variables/sensitive-environment-variables)
+#### Manual CLI deployment
+
+1. Install Vercel CLI `68.0.0` before loading deployment credentials. Link a clean checkout at a verified Source Kit commit to the assistant's Vercel project. Keep model keys, database keys and assistant tokens out of project or team variables inherited by the build and out of build env files. Vercel's Production variable scope selects the deployment environment. Project variables can still reach both the build and functions, including write-only Secret variables and legacy Sensitive variables. [Vercel project linking](https://vercel.com/docs/cli/link) · [Vercel environment variables](https://vercel.com/docs/environment-variables) · [Vercel Secret variables](https://vercel.com/docs/environment-variables/sensitive-environment-variables)
 2. Use a trusted terminal or deployment job. Load credentials into that process from your secret store with command tracing disabled. The CLI reads a named `--env` argument from the invoking process without placing its value in the command line. Pass the public portfolio origin and any optional source selection or retrieval settings to both build and runtime. Pass runtime flags, provider credentials and quota settings only with `--env`. [Vercel deployment flags](https://vercel.com/docs/cli/deploy#env)
 
    This example uses OpenAI and Supabase quota. Supply the named values in the deployment process before running it.
 
    ```sh
-   vercel deploy --prod \
+   vercel deploy --prod --skip-domain \
      --build-env PORTFOLIO_SITE_ORIGIN \
      --env PORTFOLIO_SITE_ORIGIN \
      --env PORTFOLIO_HOSTED_MODEL=1 \
@@ -39,7 +43,7 @@ Use a Vercel Hobby project for eligible personal, non-commercial use. Start with
 
 3. Check the deployment's build log for successful public source capture. If the build rejects credentials, review the inherited build settings and env files before retrying. Then open `/setup` on the new production deployment and look for **Configured**. The page checks local runtime configuration without testing quota, key validity or provider health. Limits and excerpt fallback still apply to chat requests. [Verify optional model replies](evaluation.md#verify-optional-model-replies)
 
-To check the production-target deployment before switching domains, add `--skip-domain` to the deploy command and open `/setup` on the generated URL. Promote the deployment after verification. [Staged production deployment](https://vercel.com/docs/cli/deploy#skip-domain)
+Open `/setup` on the generated URL to check this production-target deployment before switching domains. Promote the deployment after verification. [Staged production deployment](https://vercel.com/docs/cli/deploy#skip-domain)
 
 For this workflow, use the same runtime-only deployment command when releasing updates or refreshing knowledge. The runtime flags apply to that deployment. Ordinary Git and Deploy Hook builds in a project configured for excerpts continue to serve excerpts.
 
@@ -51,7 +55,7 @@ For automatic discovery, add the path to `PORTFOLIO_SOURCE_EXCLUDE_PATHS`. For c
 
 Start with excerpts. They need no provider or database credentials. A per-IP edge limit protects the chat route in both excerpt and model modes. Hosted also enforces 60 requests per minute and two active requests per process. Configure the edge limit for the whole deployment because each instance has its own counters.
 
-When you enable generated replies, configure a quota backend and set spending controls in your provider account. The request limit protects server work, the Kit quota counts model calls, and provider controls apply to actual account spend. Review the provider's enforcement and timing before enabling public traffic. [Limit public chat requests](#limit-public-chat-requests) · [Hosted model setup](../README.md#optional-model-replies) · [Model Studio budget management](https://www.alibabacloud.com/help/en/model-studio/budget-management)
+When you enable generated replies, configure a shared quota backend and set spending controls in your provider account. The request limit protects server work, the Kit quota counts model calls, and provider controls apply to actual account spend. Review the provider's enforcement and timing before enabling public traffic. [Limit public chat requests](#limit-public-chat-requests) · [Hosted model setup](advanced-setup.md#generated-answers) · [Model Studio budget management](https://www.alibabacloud.com/help/en/model-studio/budget-management)
 
 | Quota backend | Setup and scope |
 | --- | --- |
@@ -60,7 +64,7 @@ When you enable generated replies, configure a quota backend and set spending co
 
 For a new Supabase installation, apply the [quota schema](../supabase/migrations/202611100001_portfolio_ai_analytics.sql), the [quota permissions migration](../supabase/migrations/202611290001_portfolio_ai_quota_grants.sql), and the [name migration](../supabase/migrations/202611300001_portfolio_ai_analytics_rename.sql) in that order. The service role inserts into `portfolio_ai_events` and reserves quota through `portfolio_ai_reserve_quota`, which updates `portfolio_ai_quota`.
 
-The Supabase migration enables row-level security and limits application grants. Set `PORTFOLIO_AI_QUOTA_PER_MINUTE`, `PORTFOLIO_AI_QUOTA_PER_DAY`, `PORTFOLIO_AI_DAILY_BUDGET_USD`, `PORTFOLIO_AI_INPUT_USD_PER_MILLION` and `PORTFOLIO_AI_OUTPUT_USD_PER_MILLION`. Use conservative rates for the highest possible input tier. Each call reserves against a conservative estimate of 100,000 input and 700 output tokens. Compare actual usage in your provider dashboard.
+The Supabase migration enables row-level security and limits application grants. Set `PORTFOLIO_AI_QUOTA_PER_MINUTE`, `PORTFOLIO_AI_QUOTA_PER_DAY`, `PORTFOLIO_AI_DAILY_BUDGET_USD`, `PORTFOLIO_AI_INPUT_USD_PER_MILLION` and `PORTFOLIO_AI_OUTPUT_USD_PER_MILLION`. Use conservative rates for the highest possible input tier. Each call reserves against a conservative estimate of 100,000 input and 700 output tokens. The reservation ledger tracks estimated budget. The provider dashboard tracks usage and charges.
 
 Both Hosted and native generation reserve before making the provider call. Failed or cancelled calls can consume reservations. Safety refusals, clarifications and insufficient-evidence replies return before reservation. Local model preview uses the provider directly without the shared quota.
 
@@ -94,12 +98,12 @@ On a single-rule Vercel plan, use the rule for per-IP protection and use Supabas
 
 ## Optional Hosted question logging
 
-Question logging is off by default. To enable it, connect your Hosted assistant to a Supabase project you control. Each installation writes accepted questions only to its configured project. A dedicated chat project lets you manage log access and retention separately from your portfolio data. You can also use an existing project you control.
+Question logging is off by default. To enable it, connect your Hosted assistant to a Supabase project you control. Each installation writes accepted questions only to its configured project. A dedicated chat project lets you manage log access and retention separately from your portfolio data. You can use the same database as quota by applying both sets of migrations, or configure a dedicated database connection. [Advanced logging configuration](advanced-setup.md#question-logging)
 
 1. In your project's Supabase SQL Editor, apply the [question log migration](../supabase/migrations/202611260001_portfolio_ai_question_log.sql), then the [answer column migration](../supabase/migrations/202611260002_portfolio_ai_question_log_answer.sql). If you already log questions, apply only the answer migration before redeploying. The table uses row-level security and the server role can insert rows.
 2. Set `PORTFOLIO_HOSTED_QUESTION_LOG=1`, `PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_URL`, and `PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_SECRET_KEY` in the assistant's production server runtime after the capture build. The logging credentials are separate from model quota configuration.
 3. Redeploy and submit a fictional test question. In Supabase **Table Editor**, check the `question` and `answer` columns in `portfolio_ai_question_log`. Each row also stores the submission time, approved page path when available, and answer status. The answer is empty for historical records and errors that prevented a reply.
 
-Tell visitors what the deployment records and how long you keep it. The app masks common contact and credential patterns in both log fields. Free-form text can still contain personal information, so treat both columns as private. Masking a log copy has no effect on the separate request sent to an enabled model. Use synthetic questions in public examples. To stop collecting questions and replies, remove `PORTFOLIO_HOSTED_QUESTION_LOG` from the server environment and redeploy.
+Before enabling logging, publish a privacy notice that tells visitors what you record, why, and how long you retain it. Restrict database access to people who need it, and set up the retention process below. The app masks common contact and credential patterns in both log fields. Free-form text can still contain personal information, so treat both columns as private. The provider receives a separate request when generation is enabled. Use synthetic questions in public examples. To stop collecting questions and replies, set `PORTFOLIO_HOSTED_QUESTION_LOG=0` and redeploy. Previously stored records are subject to your retention and deletion policy.
 
 For automatic cleanup, enable Cron in your Supabase project's **Integrations → Cron**. From the project dashboard, create a SQL job named `portfolio-ai-question-log-retention` that runs daily, for example at `17 3 * * *`. Paste the [retention query](../supabase/question-log-retention.sql) and adjust the default `14 days` to match your site's retention period. Check **History** after the first run. Use the job's **Active** toggle to pause cleanup. Projects that prefer manual cleanup can use the same query in the SQL Editor. [Supabase Cron setup](https://supabase.com/docs/guides/cron/quickstart)

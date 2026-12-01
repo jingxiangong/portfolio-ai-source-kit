@@ -2,7 +2,7 @@
 
 ## Hosted setup
 
-Start with the [Hosted quick start](../README.md#hosted-assistant) and use your existing published portfolio. The Kit builds a private snapshot in the separate assistant project from public pages on your site's origin.
+Start with [Basic Setup](../README.md#basic-setup) and use your existing published portfolio. The Kit builds a private snapshot in the separate assistant project from public pages on your site's origin.
 
 - If discovery skips a page, open its direct URL in a private browser window. Check that it opens without a login or redirect, shows the relevant text in `<main>`, and is linked on your site or listed in your sitemap. Check `robots.txt`, indexing directives, and your source settings. Use the local discovery report to see why the reader skipped an individual path.
 - If the widget does not open, check that `PORTFOLIO_SITE_ORIGIN` matches the browser address, including any `www` prefix. Verify that the site permits scripts and frames from the assistant origin and that visitors can access the assistant deployment.
@@ -19,7 +19,7 @@ Start with the [Hosted quick start](../README.md#hosted-assistant) and use your 
 
 ### Upgrade a customized installation
 
-Keep the Kit version or commit you installed. On a branch of your portfolio, compare a clean copy of that version with the new release, then apply the Kit changes while preserving your layout, theme, and copy. Review the release notes for changes to configuration or dependencies. Run your host's build and type check and repeat the [UI verification steps](../components/portfolio-chat/UI_CUSTOMIZATION.md#verify-your-changes) before deploying. For Hosted, use a preview deployment with the new Kit version and verify the embed against an approved page on your test portfolio.
+Keep the Kit version or commit you installed. On a branch of your portfolio, compare a clean copy of that version with the new release, then apply the Kit changes while preserving your layout, theme, and copy. Review the release notes for changes to configuration or dependencies. Run your host's build and type check and repeat the [UI verification steps](../components/portfolio-chat/UI_CUSTOMIZATION.md#verify-your-changes) before deploying. For Hosted, verify the new Kit version and embed against your test portfolio. Stage a production-target deployment to verify production-only features. [Advanced upgrade](advanced-setup.md#change-configuration-or-upgrade)
 
 ## Knowledge sources
 
@@ -46,7 +46,7 @@ npm ci
 npm run discover:portfolio -- --origin https://portfolio.example.com
 ```
 
-The report lists candidate URLs, titles, languages, extracted text section counts, and reasons for skipped paths. When you want to curate an exact list for Hosted, review and edit the printed paths before saving them to `PORTFOLIO_SOURCE_PATHS`. [Hosted setup](../README.md#hosted-assistant)
+The report lists candidate URLs, titles, languages, extracted text section counts, and reasons for skipped paths. When you want to curate an exact list for Hosted, review and edit the printed paths before saving them to `PORTFOLIO_SOURCE_PATHS`. [Basic Setup](../README.md#basic-setup)
 
 After a successful Hosted build, check `/setup` for indexed paths and passage totals. Ask about a detail on an indexed page. Expand **Sources** and open the cited page to check the answer. On desktop, you can select text on the same page and use **Ask AI Kit** to ask about it.
 
@@ -109,6 +109,8 @@ Edit your website, manifest, and source files to maintain the knowledge base. Ea
 
 Every assistant build creates a new snapshot. In automatic mode, linked or sitemap-listed pages can enter the new snapshot and deleted pages drop out. If you curate paths or a manifest, update it when URLs change. If a rebuild fails, Vercel keeps serving the last successful production deployment. Check **Deployments** for the error and fix the portfolio or source settings before redeploying. [Vercel deployment checks](https://vercel.com/docs/deployment-checks)
 
+These Deploy Hook instructions apply to Basic Setup. Advanced Setup refreshes knowledge through the workflow that passes runtime-only configuration. [Advanced refresh](advanced-setup.md#enable-automatic-refresh)
+
 In the **assistant** project, open **Settings → Git → Deploy Hooks** and create a hook for the production branch. Vercel supports Deploy Hooks on Hobby for projects connected to a Git repository. Treat the hook URL as a secret. [Vercel Deploy Hooks](https://vercel.com/docs/deploy-hooks)
 
 ### Vercel portfolio with GitHub
@@ -156,7 +158,7 @@ Track Function CPU time, provisioned memory, and invocations in Vercel Usage. Re
 
 For automatic knowledge refreshes, trigger a build after an approved page changes. Review the plan's build concurrency and duration limits. [Vercel build limits](https://vercel.com/docs/limits) · [Automatic knowledge refresh](#automatic-knowledge-refresh)
 
-If you enable generation later, configure a model quota backend and review the provider's own budget or credit settings. Vercel AI Gateway's free tier has its own monthly credit, eligible models, and per-model rate limits. Those are separate from the Hobby hosting allowance. If you use it, set `PORTFOLIO_AI_MODEL` explicitly to an eligible model. [Model setup](../README.md#optional-model-replies) · [AI Gateway pricing](https://vercel.com/docs/ai-gateway/pricing)
+If you enable generation later, configure a model quota backend and review the provider's own budget or credit settings. Vercel AI Gateway's free tier has its own monthly credit, eligible models, and per-model rate limits. Those are separate from the Hobby hosting allowance. If you use it, set `PORTFOLIO_AI_MODEL` explicitly to an eligible model. [Model setup](advanced-setup.md#generated-answers) · [AI Gateway pricing](https://vercel.com/docs/ai-gateway/pricing)
 
 ### Deploy Button for a public release
 

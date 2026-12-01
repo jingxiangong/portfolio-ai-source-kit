@@ -22,7 +22,7 @@ Atlas verifies the native production API and browser interactions, including aut
 4. Verify any model-enabled profile advertised in the release using the [model checks below](#verify-optional-model-replies). Use isolated credentials and quota settings for this test.
 5. Before tagging, verify that the registry homepage points to the canonical public repository and rerun the checks on the candidate commit. Include copyable shadcn instructions with the published repository and tag or full SHA, the Hosted setup at that ref, and an upgrade link.
 
-[Hosted quick start](../README.md#hosted-assistant) · [Upgrade a customized installation](integration.md#upgrade-a-customized-installation)
+[Basic Setup](../README.md#basic-setup) · [Upgrade a customized installation](integration.md#upgrade-a-customized-installation)
 
 ### Hosted acceptance on an existing portfolio
 

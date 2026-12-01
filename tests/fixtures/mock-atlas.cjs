@@ -6,6 +6,7 @@ const mark = kind => {
   if (process.env.TEST_ATLAS_REQUEST_LOG) appendFileSync(process.env.TEST_ATLAS_REQUEST_LOG, kind + "\n");
 };
 let firewallChecks = 0;
+let quotaChecks = 0;
 globalThis.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
   if (url.hostname === "assistant-fixture.vercel.app") {
@@ -17,13 +18,20 @@ globalThis.fetch = async (input, init) => {
     const mode = process.env.TEST_ATLAS_FIREWALL_MODE;
     return new Response(null, { status: mode === "missing" ? 404 : mode === "unavailable" ? 503 : ++firewallChecks === 1 ? 204 : 429 });
   }
-  if (url.hostname === "question-log-fixture.supabase.co" || url.hostname === "second-log-fixture.supabase.co") {
+  const sharedDatabase = process.env.TEST_ATLAS_SHARED_SUPABASE === "1";
+  if (url.hostname === "question-log-fixture.supabase.co" || url.hostname === "second-log-fixture.supabase.co" ||
+      (sharedDatabase && url.hostname === "fixture.supabase.co" && url.pathname === "/rest/v1/portfolio_ai_question_log")) {
     assert.equal(url.pathname, "/rest/v1/portfolio_ai_question_log");
     assert.equal(init.method, "POST");
     const second = process.env.TEST_ATLAS_SECOND_HOST === "1";
-    assert.equal(url.hostname, second ? "second-log-fixture.supabase.co" : "question-log-fixture.supabase.co");
-    assert.equal(new Headers(init.headers).get("apikey"), second ? "sb_secret_second_log_fixture" : "sb_secret_question_log_fixture");
+    assert.equal(url.hostname, sharedDatabase ? "fixture.supabase.co" : second ? "second-log-fixture.supabase.co" : "question-log-fixture.supabase.co");
     assert.equal(init.redirect, "error");
+    const key = new Headers(init.headers).get("apikey");
+    if (key === "sb_secret_revoked_log_fixture") {
+      mark("question-log unauthorized");
+      return Response.json({ message: `Rejected credential ${key}` }, { status: 401 });
+    }
+    assert.equal(key, sharedDatabase ? "sb_secret_atlas_fixture" : second ? "sb_secret_second_log_fixture" : "sb_secret_question_log_fixture");
     const event = JSON.parse(init.body);
     if (process.env.TEST_ATLAS_QUESTION_LOG_SCHEMA === "legacy" && "answer" in event) {
       mark("question-log rejected answer column");
@@ -34,6 +42,10 @@ globalThis.fetch = async (input, init) => {
   }
   if (url.hostname === "fixture.supabase.co") {
     mark("supabase");
+    if (init.headers.apikey === "sb_secret_revoked_quota_fixture") {
+      assert.equal(url.pathname, "/rest/v1/rpc/portfolio_ai_reserve_quota");
+      return Response.json({ message: `Rejected credential ${init.headers.apikey}` }, { status: 401 });
+    }
     assert.equal(init.headers.apikey, "sb_secret_atlas_fixture");
     assert.equal(init.redirect, "error");
     if (url.pathname === "/rest/v1/rpc/portfolio_ai_reserve_quota") {
@@ -44,6 +56,7 @@ globalThis.fetch = async (input, init) => {
       assert.equal(quota.p_request_reservation_usd, 0.1007);
       if (process.env.TEST_ATLAS_QUOTA_MODE === "exhausted") return Response.json(false);
       if (process.env.TEST_ATLAS_QUOTA_MODE === "unavailable") return new Response(null, {status:503});
+      if (process.env.TEST_ATLAS_QUOTA_MODE === "single") return Response.json(++quotaChecks === 1);
       return Response.json(true);
     }
     assert.fail("Quota credentials must not write visitor logs");
@@ -62,7 +75,10 @@ globalThis.fetch = async (input, init) => {
   }
   mark("qwen");
   assert.equal(init.redirect, "error");
-  assert.ok(!process.env.TEST_ATLAS_QUOTA_MODE, "model must not be called when shared quota fails");
+  assert.ok(!process.env.TEST_ATLAS_QUOTA_MODE ||
+    (process.env.TEST_ATLAS_QUOTA_MODE === "single" && quotaChecks === 1), "model must not be called when shared quota fails");
+  const auth = new Headers(init.headers).get("authorization");
+  if (auth === "Bearer revoked-provider-fixture") return Response.json({ error: { message: `Rejected credential ${auth}` } }, { status: 401 });
   if (process.env.TEST_ATLAS_PROVIDER_UNAVAILABLE) return new Response(null, { status: 503 });
   const request = JSON.parse(init.body);
   const prompt = request.messages.find(message => message.role === "system").content;
