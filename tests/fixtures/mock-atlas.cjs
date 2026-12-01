@@ -36,7 +36,7 @@ globalThis.fetch = async (input, init) => {
     mark("supabase");
     assert.equal(init.headers.apikey, "sb_secret_atlas_fixture");
     assert.equal(init.redirect, "error");
-    if (url.pathname.endsWith("/rpc/vincent_ai_reserve_quota")) {
+    if (url.pathname === "/rest/v1/rpc/portfolio_ai_reserve_quota") {
       const quota = JSON.parse(init.body);
       assert.equal(quota.p_minute_limit, 10);
       assert.equal(quota.p_daily_limit, 20);
@@ -49,7 +49,7 @@ globalThis.fetch = async (input, init) => {
     assert.fail("Quota credentials must not write visitor logs");
   }
   if (url.hostname === "analytics-fixture.supabase.co") {
-    assert.equal(url.pathname, "/rest/v1/vincent_ai_events");
+    assert.equal(url.pathname, "/rest/v1/portfolio_ai_events");
     assert.equal(new Headers(init.headers).get("apikey"), "sb_secret_atlas_analytics_fixture");
     const event = JSON.parse(init.body);
     assert.ok(!("messages" in event) && !("answer" in event));

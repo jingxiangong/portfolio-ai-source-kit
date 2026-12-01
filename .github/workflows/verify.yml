@@ -34,21 +34,23 @@ jobs:
           node-version: 24
           cache: npm
       - run: node scripts/audit-distribution.mjs
-      - name: Verify PostgreSQL quota, reservations, and question logging
+      - name: Verify PostgreSQL quota, upgrade, and question logging
         env:
           PGPASSWORD: fixture-only-password
         run: |
           psql -X -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/postgres/quota-postgres.test.sql
           psql -X -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/postgres/question-log-postgres.test.sql
+          createdb -h localhost -U postgres portfolio_ai_upgrade
+          psql -X -h localhost -U postgres -d portfolio_ai_upgrade -v ON_ERROR_STOP=1 -f tests/postgres/quota-upgrade-postgres.test.sql
           pids=()
           for i in $(seq 1 12); do
-            psql -X -qAt -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'set role service_role; select public.vincent_ai_reserve_quota(100,5,1,0.01)' > "$RUNNER_TEMP/quota-$i.txt" &
+            psql -X -qAt -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'set role service_role; select public.portfolio_ai_reserve_quota(100,5,1,0.01)' > "$RUNNER_TEMP/quota-$i.txt" &
             pids+=("$!")
           done
           for pid in "${pids[@]}"; do wait "$pid"; done
           accepted=$(cat "$RUNNER_TEMP"/quota-*.txt | grep -c '^t$' || true)
           test "$accepted" -eq 5
-          test "$(psql -X -qAt -h localhost -U postgres -d postgres -c 'select day_requests from public.vincent_ai_quota')" -eq 5
+          test "$(psql -X -qAt -h localhost -U postgres -d postgres -c 'select sum(day_requests),sum(reserved_usd) from public.portfolio_ai_quota')" = '5|0.050000'
       - name: Inspect source archive
         run: |
           git archive --format=zip --output="$RUNNER_TEMP/source.zip" HEAD

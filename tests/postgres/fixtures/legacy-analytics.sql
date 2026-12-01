@@ -1,4 +1,4 @@
--- Apply only to the intended Supabase project. All access is server-only.
+-- Historical analytics schema for the disposable upgrade test.
 begin;
 
 create table public.vincent_ai_events (

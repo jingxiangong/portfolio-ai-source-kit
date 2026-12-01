@@ -40,7 +40,7 @@ export async function reserveQuota(env: Environment): Promise<boolean> {
   const reservation = Math.ceil((100000 * inputPrice + 700 * outputPrice) * 1000000 / 1000000) / 1000000;
   if (!Number.isFinite(reservation) || reservation <= 0 || reservation > budget) throw new Error("Quota reservation exceeds budget");
   const credentials = { url: env.PORTFOLIO_AI_QUOTA_SUPABASE_URL, key: env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY };
-  const response = await supabasePost(credentials, "/rest/v1/rpc/vincent_ai_reserve_quota", { p_minute_limit: minute, p_daily_limit: day, p_daily_budget_usd: budget, p_request_reservation_usd: reservation });
+  const response = await supabasePost(credentials, "/rest/v1/rpc/portfolio_ai_reserve_quota", { p_minute_limit: minute, p_daily_limit: day, p_daily_budget_usd: budget, p_request_reservation_usd: reservation });
   if (!response.ok) throw new Error("Quota service unavailable");
   const allowed: unknown = await response.json();
   if (typeof allowed !== "boolean") throw new Error("Invalid quota response");
@@ -55,5 +55,5 @@ export function nativeAnalyticsConnection(request: Request, env: Environment): S
 }
 
 export async function recordEvent(event: AnalyticsEvent, credentials: SupabaseCredentials): Promise<void> {
-  try { await supabasePost(credentials, "/rest/v1/vincent_ai_events", event); } catch { /* Analytics is best effort. */ }
+  try { await supabasePost(credentials, "/rest/v1/portfolio_ai_events", event); } catch { /* Analytics is best effort. */ }
 }

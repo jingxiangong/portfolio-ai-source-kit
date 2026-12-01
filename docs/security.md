@@ -56,9 +56,9 @@ When you enable generated replies, configure a quota backend and set spending co
 | Quota backend | Setup and scope |
 | --- | --- |
 | Vercel Firewall SDK | For Hosted on Vercel production, create a Firewall rule using the `@vercel/firewall` condition and Rate Limit ID `portfolio-ai-qwen`. Set a request window, count and Deny action, then publish the rule. Enable Vercel system environment variables and redeploy. The rule counts model calls in one shared bucket per region. |
-| Supabase | For Next.js or Hosted, apply the two quota migrations below in order and set server-side `PORTFOLIO_AI_QUOTA_SUPABASE_URL` and `PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY`. Hosted selects this backend when either scoped variable is present, so configure both together. It enforces minute and daily limits and reserves against a daily budget. |
+| Supabase | For Next.js or Hosted, apply the quota migrations below in order and set server-side `PORTFOLIO_AI_QUOTA_SUPABASE_URL` and `PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY`. Hosted selects this backend when either scoped variable is present, so configure both together. It enforces minute and daily limits and reserves against a daily budget. |
 
-For a new Supabase installation, run the [quota schema](../supabase/migrations/202611100001_vincent_ai_analytics.sql) followed by the [quota permissions migration](../supabase/migrations/202611290001_portfolio_ai_quota_grants.sql). An existing installation with the quota schema only needs the permissions migration. The service role writes analytics events and reserves quota via the RPC. [Vercel Firewall SDK setup](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting-sdk)
+For a new Supabase installation, apply the [quota schema](../supabase/migrations/202611100001_portfolio_ai_analytics.sql), the [quota permissions migration](../supabase/migrations/202611290001_portfolio_ai_quota_grants.sql), and the [name migration](../supabase/migrations/202611300001_portfolio_ai_analytics_rename.sql) in that order. The service role inserts into `portfolio_ai_events` and reserves quota through `portfolio_ai_reserve_quota`, which updates `portfolio_ai_quota`.
 
 The Supabase migration enables row-level security and limits application grants. Set `PORTFOLIO_AI_QUOTA_PER_MINUTE`, `PORTFOLIO_AI_QUOTA_PER_DAY`, `PORTFOLIO_AI_DAILY_BUDGET_USD`, `PORTFOLIO_AI_INPUT_USD_PER_MILLION` and `PORTFOLIO_AI_OUTPUT_USD_PER_MILLION`. Use conservative rates for the highest possible input tier. Each call reserves against a conservative estimate of 100,000 input and 700 output tokens. Compare actual usage in your provider dashboard.
 
@@ -67,6 +67,14 @@ Both Hosted and native generation reserve before making the provider call. Faile
 Hosted answers with a cited excerpt when usable evidence exists and model quota or generation fails. Native Next.js responds with `429` for an exhausted model quota and `503` when the quota service is unavailable. Set `PORTFOLIO_AI_TIMING=1` to distinguish a model reply from an excerpt and see the fallback reason. [Verify optional model replies](evaluation.md#verify-optional-model-replies)
 
 For Qwen, select a regional Model Studio pay-as-you-go endpoint matching your key. Set `PORTFOLIO_AI_PROVIDER=qwen`, `QWEN_API_KEY`, `QWEN_BASE_URL` and `QWEN_MODEL`. Use the base URL ending in `/compatible-mode/v1`. Start with `QWEN_JSON_MODE=object` for `qwen3.7-flash`. Use `schema` with a compatible provider endpoint. The server validates structured output in both modes. For OpenAI or AI Gateway set `PORTFOLIO_AI_PROVIDER=openai` or `gateway`, the corresponding `OPENAI_API_KEY` or `AI_GATEWAY_API_KEY`, and optionally `PORTFOLIO_AI_MODEL`. Native generation also requires `PORTFOLIO_AI_MODEL_ENABLED=1`. To use an alternative model on a native public deployment, include its `provider/model` in `allowedPublicModels` and configure the applicable provider prices and quota. Tell visitors that enabled generation sends their question and selected evidence to the chosen provider.
+
+### Upgrade existing Supabase quota and analytics
+
+Apply the [name migration](../supabase/migrations/202611300001_portfolio_ai_analytics_rename.sql) before deploying the updated server. If the database has the original schema and is missing `202611290001`, apply the [quota permissions migration](../supabase/migrations/202611290001_portfolio_ai_quota_grants.sql) first. Repeat the steps for each project if quota and analytics use separate Supabase projects.
+
+The migration renames the tables and reservation function in one transaction. It preserves event rows, quota counters, ownership, grants and row-level security. If the database has a mix of old and new objects, the migration stops before changing them. Supabase CLI installations retain the original migration timestamps. Keep a single SQL file per timestamp in your checkout so the CLI can apply the pending migrations in order. [Supabase migration history](https://supabase.com/docs/guides/deployment/database-migrations)
+
+Coordinate the rename and redeploy in one maintenance window. Previous deployments still call the old names. If you need the assistant available during the cutover, use excerpt mode and pause analytics until the upgraded server is ready.
 
 ## Control access to the native Next.js integration
 

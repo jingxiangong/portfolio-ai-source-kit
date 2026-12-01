@@ -236,14 +236,19 @@
           "target": "~/scripts/portfolio-knowledge/source-plan.ts"
         },
         {
-          "path": "supabase/migrations/202611100001_vincent_ai_analytics.sql",
+          "path": "supabase/migrations/202611100001_portfolio_ai_analytics.sql",
           "type": "registry:file",
-          "target": "~/supabase/migrations/202611100001_vincent_ai_analytics.sql"
+          "target": "~/supabase/migrations/202611100001_portfolio_ai_analytics.sql"
         },
         {
           "path": "supabase/migrations/202611290001_portfolio_ai_quota_grants.sql",
           "type": "registry:file",
           "target": "~/supabase/migrations/202611290001_portfolio_ai_quota_grants.sql"
+        },
+        {
+          "path": "supabase/migrations/202611300001_portfolio_ai_analytics_rename.sql",
+          "type": "registry:file",
+          "target": "~/supabase/migrations/202611300001_portfolio_ai_analytics_rename.sql"
         },
         {
           "path": "docs/registry-agent-setup.md",

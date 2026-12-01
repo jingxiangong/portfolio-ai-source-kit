@@ -44,6 +44,8 @@ The **Model** indicator on `/setup` shows **Off** when generation is disabled, *
 
 The [security guide](docs/security.md) explains how to set up Vercel Firewall or Supabase for model quota. Keep a separate per-IP request limit for public traffic. On Hobby, you can use the per-IP rule alongside Supabase model quota. After redeploying, ask a question with a known source and check usage in your provider dashboard. [Request and quota setup](docs/security.md#limit-public-chat-requests)
 
+If your installation already uses Supabase for quota or analytics, apply the database name migration before deploying this version. [Upgrade existing Supabase installations](docs/security.md#upgrade-existing-supabase-quota-and-analytics)
+
 Generated replies send the question and selected public passages to your provider and can incur token charges. The widget keeps the current conversation in browser memory. The assistant returns cited excerpts when generation or quota is unavailable. Set `PORTFOLIO_HOSTED_MODEL=0` and redeploy to use excerpts for every question.
 
 ## Install into your Next.js portfolio

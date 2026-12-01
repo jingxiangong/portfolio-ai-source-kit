@@ -3,7 +3,7 @@ const delegate = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
   if (url.hostname === "second-quota-fixture.supabase.co") {
-    assert.equal(url.pathname, "/rest/v1/rpc/vincent_ai_reserve_quota");
+    assert.equal(url.pathname, "/rest/v1/rpc/portfolio_ai_reserve_quota");
     assert.equal(new Headers(init.headers).get("apikey"), "sb_secret_second_quota_fixture");
     if (process.env.TEST_SECOND_QUOTA_MODE === "exhausted") return Response.json(false);
     if (process.env.TEST_SECOND_QUOTA_MODE === "unavailable") return new Response(null, { status: 503 });
