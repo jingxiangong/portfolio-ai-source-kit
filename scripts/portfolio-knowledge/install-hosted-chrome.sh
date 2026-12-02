@@ -25,7 +25,7 @@ if [[ ! -x "$directory/chrome" ]]; then
   # bsdtar is part of Vercel's AL2023 build image. GNU ar and tar cover
   # Debian/Ubuntu build hosts and CI.
   if command -v bsdtar >/dev/null; then
-    bsdtar -xOf "$staging/chrome.deb" data.tar.xz | tar -xJf - -C "$staging" ./opt/google/chrome
+    bsdtar -xOf "$staging/chrome.deb" data.tar.xz | bsdtar -xf - -C "$staging" ./opt/google/chrome
   else
     ar p "$staging/chrome.deb" data.tar.xz | tar -xJf - -C "$staging" ./opt/google/chrome
   fi
@@ -34,7 +34,10 @@ if [[ ! -x "$directory/chrome" ]]; then
   mv -T "$staging/opt/google/chrome" "$directory" || [[ -x "$directory/chrome" ]]
 fi
 
-actual=$("$directory/chrome" --version)
+if ! actual=$("$directory/chrome" --version); then
+  ldd "$directory/chrome" >&2
+  exit 1
+fi
 if [[ "${actual% }" != "Google Chrome $version" ]]; then
   echo "Unexpected Hosted capture browser version: $actual" >&2
   exit 1
