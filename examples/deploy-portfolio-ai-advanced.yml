@@ -244,13 +244,77 @@ jobs:
           echo 'Staged /setup passed its configuration check.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Promote verified refresh
-        if: github.event_name == 'repository_dispatch' && vars.PORTFOLIO_AI_AUTO_PROMOTE == '1'
+        if: success() && github.event_name == 'repository_dispatch' && vars.PORTFOLIO_AI_AUTO_PROMOTE == '1'
         working-directory: deploy-source
         shell: bash
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TELEMETRY_DISABLED: "1"
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
         run: |
-          args=(promote "$DEPLOYMENT_URL" --yes)
-          if [[ "$VERCEL_ORG_ID" == team_* ]]; then args+=(--scope "$VERCEL_ORG_ID"); fi
-          vercel "${args[@]}"
+          set -euo pipefail
+          if [[ ! "$DEPLOYMENT_URL" =~ ^https://[a-z0-9][a-z0-9-]*[.]vercel[.]app$ ]]; then
+            echo '::error::Vercel promotion requires the verified staged deployment URL.'
+            exit 1
+          fi
+
+          # The pinned CLI's promote command resolves a user account before some operations.
+          # Scope these API requests to the team directly so the deployment token can authorize them.
+          scope_query=''
+          project_query='?rollbackInfo=true'
+          if [[ "$VERCEL_ORG_ID" == team_* ]]; then
+            if [[ ! "$VERCEL_ORG_ID" =~ ^team_[A-Za-z0-9]+$ ]]; then
+              echo '::error::Set ASSISTANT_VERCEL_ORG_ID to the Vercel Team ID.'
+              exit 1
+            fi
+            scope_query="?teamId=$VERCEL_ORG_ID"
+            project_query+="&teamId=$VERCEL_ORG_ID"
+          fi
+
+          candidate=$(vercel api "/v13/deployments/${DEPLOYMENT_URL#https://}$scope_query" --raw)
+          deployment_id=$(node -e '
+            let deployment;
+            try { deployment = JSON.parse(require("node:fs").readFileSync(0, "utf8")); } catch {}
+            if (deployment?.url !== new URL(process.env.DEPLOYMENT_URL).hostname ||
+                deployment?.projectId !== process.env.VERCEL_PROJECT_ID ||
+                deployment?.readyState !== "READY" || deployment?.target !== "production" ||
+                !/^dpl_[a-z0-9]+$/iu.test(deployment?.id ?? "")) {
+              console.error("::error::Vercel did not return the ready staged deployment for this assistant project.");
+              process.exit(1);
+            }
+            console.log(deployment.id);
+          ' <<< "$candidate")
+
+          vercel api "/v10/projects/$VERCEL_PROJECT_ID/promote/$deployment_id$scope_query" --method POST --silent
+
+          for ((attempt = 0; attempt < 60; attempt++)); do
+            project=$(vercel api "/v9/projects/$VERCEL_PROJECT_ID$project_query" --raw)
+            status=$(node -e '
+              let project;
+              try { project = JSON.parse(require("node:fs").readFileSync(0, "utf8")); } catch {}
+              if (project?.id !== process.env.VERCEL_PROJECT_ID) {
+                console.error("::error::Could not verify promotion status for the assistant project.");
+                process.exit(1);
+              }
+              const request = project.lastAliasRequest;
+              const deploymentId = process.argv[1];
+              if (request?.type !== "promote" || request.toDeploymentId !== deploymentId) console.log("waiting");
+              else if (request.jobStatus === "failed") console.log("failed");
+              else if (["succeeded", "skipped"].includes(request.jobStatus) &&
+                       project.targets?.production?.id === deploymentId) console.log("promoted");
+              else console.log("waiting");
+            ' "$deployment_id" <<< "$project")
+            case "$status" in
+              promoted)
+                printf 'Promoted verified refresh: %s\n' "$DEPLOYMENT_URL" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+                ;;
+              failed)
+                echo '::error::Vercel reported that promotion failed. Review the staged deployment in Vercel.'
+                exit 1
+                ;;
+            esac
+            sleep 2
+          done
+          echo '::error::Vercel accepted promotion but did not confirm the production target. Check the assistant project before retrying.'
+          exit 1

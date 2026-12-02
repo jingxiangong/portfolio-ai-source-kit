@@ -2,8 +2,25 @@
 vercel() {
   printf '%s\0' "$@" >> cli-arguments
   printf '%s\n' "$VERCEL_TOKEN" > cli-token
-  if [[ "$1" == 'promote' ]]; then
-    return 0
+  if [[ "$1" == 'api' ]]; then
+    case "$2" in
+      /v13/deployments/*)
+        printf '%s\n' "$MOCK_STAGED_DEPLOYMENT"
+        ;;
+      /v10/projects/*/promote/*)
+        [[ "${MOCK_PROMOTION_FAIL:-0}" != '1' ]]
+        ;;
+      /v9/projects/*)
+        if [[ -n "${MOCK_FIRST_PROMOTION_STATUS:-}" && ! -f first-promotion-status ]]; then
+          touch first-promotion-status
+          printf '%s\n' "$MOCK_FIRST_PROMOTION_STATUS"
+        else
+          printf '%s\n' "$MOCK_PROMOTION_STATUS"
+        fi
+        ;;
+      *) return 1 ;;
+    esac
+    return $?
   fi
   if [[ "$1" != 'deploy' || "${MOCK_DEPLOY_FAIL:-0}" == '1' ]]; then
     return 1
@@ -19,6 +36,10 @@ vercel() {
     shift
   done
   printf '%s\n' "$MOCK_DEPLOY_URL"
+}
+
+sleep() {
+  : # Promotion tests advance on the next status request.
 }
 
 curl() {

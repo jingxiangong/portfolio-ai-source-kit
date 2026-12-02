@@ -15,6 +15,14 @@ const pin = "9b5098fdc49e254faf9bf3903c9b80dc42e7161f";
 const origin = "https://portfolio.fixture.example/";
 const candidate = "https://portfolio-ai-candidate.vercel.app";
 const deployToken = "vercel-fixture-token";
+const projectId = "prj_AssistantFixture";
+const deploymentId = "dpl_StagedFixture";
+const stagedDeployment = { id: deploymentId, url: new URL(candidate).hostname, projectId, readyState: "READY", target: "production" };
+const promotedProject = {
+  id: projectId,
+  lastAliasRequest: { type: "promote", toDeploymentId: deploymentId, jobStatus: "succeeded" },
+  targets: { production: { id: deploymentId } },
+};
 const quota = {
   PORTFOLIO_AI_QUOTA_SUPABASE_URL: "https://quota-fixture.supabase.co",
   PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY: "sb_secret_quota_fixture",
@@ -41,7 +49,7 @@ const emptyConfiguration = {
     .map(key => [key, ""])),
   VERCEL_TOKEN: deployToken,
   VERCEL_ORG_ID: "team_fixture",
-  VERCEL_PROJECT_ID: "prj_AssistantFixture",
+  VERCEL_PROJECT_ID: projectId,
   PORTFOLIO_VERCEL_PROJECT_ID: "prj_PortfolioFixture",
   PORTFOLIO_SITE_ORIGIN: origin,
   PORTFOLIO_RETRIEVAL_MODE: "keyword",
@@ -55,6 +63,8 @@ const emptyConfiguration = {
   ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET: "",
   DEPLOYMENT_URL: candidate,
   MOCK_DEPLOY_URL: candidate,
+  MOCK_STAGED_DEPLOYMENT: JSON.stringify(stagedDeployment),
+  MOCK_PROMOTION_STATUS: JSON.stringify(promotedProject),
   GITHUB_OUTPUT: "step-output",
   GITHUB_STEP_SUMMARY: "step-summary",
 };
@@ -109,7 +119,7 @@ test("Advanced workflow pins checkout and CLI and gates repository promotion eve
   assert.match(template, /vars\.PORTFOLIO_VERCEL_PROJECT_ID != vars\.ASSISTANT_VERCEL_PROJECT_ID &&/u);
   assert.match(template, /github\.event\.client_payload\.project\.id == vars\.PORTFOLIO_VERCEL_PROJECT_ID &&/u);
   assert.match(template, /github\.event\.client_payload\.environment == 'production'/u);
-  assert.match(template, /if: github\.event_name == 'repository_dispatch' && vars\.PORTFOLIO_AI_AUTO_PROMOTE == '1'/u);
+  assert.match(template, /if: success\(\) && github\.event_name == 'repository_dispatch' && vars\.PORTFOLIO_AI_AUTO_PROMOTE == '1'/u);
   assert.ok(template.indexOf(`- name: ${promote}`) > template.indexOf(`- name: ${smoke}`));
   assert.match(template, /repository: vincentlow02\/portfolio-ai-source-kit/u);
   assert.match(template, /ref: \$\{\{ steps\.source\.outputs\.revision \}\}/u);
@@ -253,8 +263,64 @@ test("Failed deploys and mismatched setup pages never pass the checks preceding 
   assert.equal(job.read("curl-headers").trim(), `x-vercel-protection-bypass: ${bypass}`);
   assert.ok(!(job.read("curl-arguments") + checked.output + job.read("step-summary")).includes(bypass));
   assert.match(job.read("step-summary"), /passed its configuration check/u);
-  const promoted = job.run(promote);
-  assert.equal(promoted.status, 0, promoted.output);
-  assert.deepEqual(job.read("cli-arguments").split("\0").slice(0, -1), ["promote", candidate, "--yes", "--scope", emptyConfiguration.VERCEL_ORG_ID]);
-  assert.equal(job.read("cli-token").trim(), deployToken);
+});
+
+test("Automatic Promote uses the deployment token and waits for the confirmed production target", async t => {
+  const team = emptyConfiguration.VERCEL_ORG_ID;
+  const project = `/v9/projects/${projectId}?rollbackInfo=true&teamId=${team}`;
+  for (const [label, lastAliasRequest] of [
+    ["an earlier promotion failed", { type: "promote", toDeploymentId: "dpl_Previous", jobStatus: "failed" }],
+    ["production still points at the old deployment", promotedProject.lastAliasRequest],
+  ] as const) {
+    await t.test(label, t => {
+      const job = fixture(t, { MOCK_FIRST_PROMOTION_STATUS: JSON.stringify({
+        ...promotedProject,
+        lastAliasRequest,
+        targets: { production: { id: "dpl_Previous" } },
+      }) });
+      const promoted = job.run(promote);
+      assert.equal(promoted.status, 0, promoted.output);
+      assert.deepEqual(job.read("cli-arguments").split("\0").slice(0, -1), [
+        "api", `/v13/deployments/${stagedDeployment.url}?teamId=${team}`, "--raw",
+        "api", `/v10/projects/${projectId}/promote/${deploymentId}?teamId=${team}`, "--method", "POST", "--silent",
+        "api", project, "--raw",
+        "api", project, "--raw",
+      ]);
+      assert.equal(job.read("cli-token").trim(), deployToken);
+      assert.ok(!promoted.output.includes(deployToken));
+      assert.match(job.read("step-summary"), /Promoted verified refresh:/u);
+    });
+  }
+});
+
+test("Automatic Promote rejects a deployment that does not match the verified stage", async t => {
+  for (const overrides of [
+    { projectId: "prj_OtherProject" },
+    { url: "other-assistant.vercel.app" },
+    { target: "preview" },
+    { readyState: "ERROR" },
+  ]) {
+    await t.test(JSON.stringify(overrides), t => {
+      const job = fixture(t, { MOCK_STAGED_DEPLOYMENT: JSON.stringify({ ...stagedDeployment, ...overrides }) });
+      const rejected = job.run(promote);
+      assert.notEqual(rejected.status, 0);
+      assert.match(rejected.output, /did not return the ready staged deployment/u);
+      assert.ok(!job.read("cli-arguments").includes("/promote/"));
+      assert.equal(job.read("step-summary"), "");
+    });
+  }
+});
+
+test("Automatic Promote fails when Vercel rejects the request or reports promotion failure", t => {
+  for (const overrides of [
+    { MOCK_PROMOTION_FAIL: "1" },
+    { MOCK_PROMOTION_STATUS: JSON.stringify({
+      ...promotedProject,
+      lastAliasRequest: { ...promotedProject.lastAliasRequest, jobStatus: "failed" },
+    }) },
+  ]) {
+    const job = fixture(t, overrides);
+    assert.notEqual(job.run(promote).status, 0);
+    assert.equal(job.read("step-summary"), "");
+  }
 });
