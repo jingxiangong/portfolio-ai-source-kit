@@ -316,6 +316,7 @@ try {
     const withoutPage = await askConversation(base, question);
     assert.match((await withoutPage.json()).answer, /which project do you mean/iu);
     assert.equal((await askConversation(base, question, { pathname: "/private" })).status, 400);
+  assert.equal((await askConversation(base, question, { pathname: "/work/" + "p".repeat(240) })).status, 400);
     const named = await askConversation(base, [{ role: "user", content: "How did Lantern test tactile signs?" }], { pathname: "/work/spruce" });
     assert.deepEqual((await named.json()).sources, [{ section: "Research", href: origin + "/work/lantern#research" }]);
     const prior = [{role:"user" as const,content:"Compare Lantern and Spruce"},{role:"assistant" as const,content:"They are different projects."}];

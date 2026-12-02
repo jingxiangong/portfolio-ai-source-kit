@@ -50,11 +50,12 @@ const base = "https://portfolio.invalid";
 const forbidden = /^\/(?:api|_next|private|\.portfolio-knowledge)(?:\/|$)/u;
 
 export function knowledgePath(url: string, allowProtectedNamespace = false): string {
-  const match = /^(\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*)?)(?:\?lang=(en|zh|ja))?$/u.exec(url);
-  if (!match || match[0] !== url || url.length > 240 || (!allowProtectedNamespace && forbidden.test(match[1]))) {
+  const match = url.length <= 240 &&
+    /^(\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*\/?)?)(?:\?lang=(en|zh|ja))?$/u.exec(url);
+  if (!match || match[0] !== url || (!allowProtectedNamespace && forbidden.test(match[1]))) {
     throw new Error("Invalid portfolio source URL: " + url);
   }
-  return match[1];
+  return match[1].replace(/\/$/u, "") || "/";
 }
 
 function publishedPage(value: unknown): KnowledgePage {
@@ -97,8 +98,10 @@ export function validateSourcePlan(sources: readonly SourceApproval[]): string[]
     if ([...excluded].some(path => path === "/" || pathname === path || pathname.startsWith(path + "/"))) {
       throw new Error("Public source overlaps a protected route: " + page.url);
     }
-    if (urls.has(page.url)) throw new Error("Duplicate source URL: " + page.url);
-    urls.add(page.url);
+    const query = page.url.indexOf("?");
+    const route = query === -1 ? pathname : pathname + page.url.slice(query);
+    if (urls.has(route)) throw new Error("Duplicate source URL: " + page.url);
+    urls.add(route);
     if (!("kind" in page) || page.kind !== "case-study") continue;
     const key = page.projectId + "|" + page.language;
     if (studies.has(key)) throw new Error("Duplicate case study for " + key);

@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 import type { ResponseForRequest } from "puppeteer";
 import { buildKnowledgeCorpus } from "../../lib/knowledge/contract";
 import { captureLocalPreviewSource, captureSiteSource, verifyInBrowser } from "../../lib/knowledge/rendered";
-import { excerptReply, widgetResponse } from "../../lib/portfolio-chat/source-reply";
+import { excerptReply, validateWidgetQuestion, widgetResponse } from "../../lib/portfolio-chat/source-reply";
 import { launchBrowser } from "../../scripts/portfolio-knowledge/anonymous-browser.mjs";
 import { discoverPortfolioSources } from "../../scripts/portfolio-knowledge/discover-sources.mts";
 
@@ -65,21 +65,24 @@ test("hosted discovery explains skipped routes and cites a static page found onl
   const sitemap = (paths: string[]) => '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
     paths.map(path => '<url><loc>' + origin + path + '</loc></url>').join("") + '</urlset>';
   const assets: Record<string, Partial<ResponseForRequest>> = {
-    "/robots.txt": { contentType: "text/plain", body: "User-agent: *\nSitemap: " + origin + "/extra.xml\n" },
+    "/robots.txt": { contentType: "text/plain", body: "User-agent: *\nDisallow: /excluded-alias/$\nSitemap: " + origin + "/extra.xml\n" },
     "/sitemap.xml": { contentType: "application/xml", body:
       '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
       '<sitemap><loc>' + origin + '/pages.xml</loc></sitemap>' +
       '<sitemap><loc>https://outside.example/pages.xml</loc></sitemap>' +
       '<sitemap><loc>' + origin + '/private/pages.xml</loc></sitemap></sitemapindex>' },
-    "/pages.xml": { contentType: "text/xml", body: sitemap(["/projects/prototype?lang=ja", "/header", "/not-html", "/redirect", "/private/notes", "/foreign", "/missing-main"]) },
+    "/pages.xml": { contentType: "text/xml", body: sitemap(["/projects/prototype", "/projects/prototype?lang=ja", "/header", "/not-html", "/redirect", "/private/notes", "/foreign", "/missing-main"]) },
     "/extra.xml": { contentType: "application/xml", body: sitemap(["/only-in-sitemap"]) },
     "/": { contentType: "text/html", body: html('<p>Portfolio introduction and links.</p>' +
       '<a href="/projects/prototype/">Prototype</a><a href="/draft-notes">Draft notes</a><a href="/members">Members</a>' +
       '<a href="/admin">Admin</a><a href="/download.pdf">Download</a><a href="/nofollow" rel="nofollow">No follow</a>' +
       '<a href="/internal-view" hidden>Hidden</a><a href="https://outside.example/work">Another site</a>' +
       '<a href="/work/prototype">Duplicate</a><a href="/unsupported?token=fixture-token">Unsupported query</a>' +
+      '<a href="/excluded-alias">Excluded by robots after redirect</a>' +
       '<a href="/only-in-sitemap?token=fixture-token-2">Query variant of an approved path</a>') },
-    "/projects/prototype": { contentType: "text/html", body: html('<p>English prototype summary.</p>') },
+    "/projects/prototype": { status: 308, headers: { Location: "/projects/prototype/" } },
+    "/projects/prototype/": { contentType: "text/html", body: html('<p>Reusable silicone labels mark the ferry stops.</p>') },
+    "/excluded-alias": { status: 308, headers: { Location: "/excluded-alias/" } },
     "/projects/prototype?lang=ja": { contentType: "text/html", body: html('<p>設計概要を記録した公開ページです。</p>', "ja") },
     "/only-in-sitemap": { contentType: "text/html", body: html('<h1>Print Studio</h1><p>Indigo linocut prints hang in the studio gallery.</p>') },
     "/work/prototype": { contentType: "text/html", body: html('<p>Another English prototype summary.</p>') },
@@ -103,7 +106,7 @@ test("hosted discovery explains skipped routes and cites a static page found onl
     return { status: 200, ...asset };
   };
   const report = await discoverPortfolioSources(browser, origin, load);
-  assert.deepEqual(report.candidates.map(page => page.path), ["/", "/only-in-sitemap", "/projects/prototype", "/projects/prototype?lang=ja"]);
+  assert.deepEqual(report.candidates.map(page => page.path), ["/", "/only-in-sitemap", "/projects/prototype/", "/projects/prototype?lang=ja"]);
   assert.deepEqual([...visited].sort(), Object.keys(assets).sort());
   assert.equal(report.limitReached, false);
   const skipped = new Map(report.skipped.map(({ path, reason }) => [path, reason]));
@@ -114,6 +117,7 @@ test("hosted discovery explains skipped routes and cites a static page found onl
   assert.match(skipped.get("/header") ?? "", /noindex/iu);
   assert.match(skipped.get("/members") ?? "", /protected|login/iu);
   assert.match(skipped.get("/redirect") ?? "", /anonymous|redirect/iu);
+  assert.match(skipped.get("/excluded-alias") ?? "", /robots/iu);
   assert.match(skipped.get("/not-html") ?? "", /html/iu);
   assert.match(skipped.get("/foreign") ?? "", /language/iu);
   assert.match(skipped.get("/missing-main") ?? "", /main/iu);
@@ -128,6 +132,18 @@ test("hosted discovery explains skipped routes and cites a static page found onl
   const reply = await excerptReply(corpus, [{ role: "user", content: "Indigo linocut prints" }], "en");
   assert.match(reply.answer, /Indigo linocut prints hang in the studio gallery/u);
   assert.equal(widgetResponse(reply, origin).sources[0]?.href, origin + path);
+
+  const slashPath = "/projects/prototype/";
+  const slashSource = await captureSiteSource(browser, origin, slashPath, "hosted", load);
+  const slashCorpus = await buildKnowledgeCorpus([slashSource], "hosted", verifyInBrowser(browser, origin, "hosted", load));
+  const selection = validateWidgetQuestion({
+    messages: [{ role: "user", content: "Reusable silicone labels" }],
+    selectionContext: { pagePath: slashPath, text: "Reusable silicone labels mark the ferry stops." },
+  }, slashCorpus);
+  assert.equal(selection.page?.projectId, "prototype");
+  const slashReply = await excerptReply(slashCorpus, selection.messages, "en", selection.quote, selection.page);
+  assert.match(slashReply.answer, /Reusable silicone labels mark the ferry stops/u);
+  assert.equal(widgetResponse(slashReply, origin).sources[0]?.href, origin + slashPath);
 });
 
 test("single-page onboarding keeps fragment links inside one page and reports what can be approved", async t => {

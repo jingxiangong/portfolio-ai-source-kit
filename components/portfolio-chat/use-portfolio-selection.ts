@@ -10,9 +10,9 @@ function containingElement(node: Node) {
 }
 
 export function canSharePageContext(pathname: string, publishedPaths?: readonly string[]) {
-  if (publishedPaths && !publishedPaths.includes(pathname)) return false;
+  if (!publishedPaths?.includes(pathname)) return false;
   if (document.querySelector('[data-portfolio-access="protected"], input[type="password"]')) return false;
-  const robots = document.querySelectorAll('meta[name="robots" i], meta[name="googlebot" i]');
+  const robots = document.querySelectorAll('meta[name="robots" i], meta[name="googlebot" i], meta[name="portfolioai" i]');
   return !Array.from(robots).some(meta => /\b(?:noindex|none)\b/iu.test(meta.getAttribute("content") ?? ""));
 }
 

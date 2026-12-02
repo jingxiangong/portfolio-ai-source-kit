@@ -124,7 +124,7 @@ export async function answerHostedQuestion(request: Request) {
     }
     const { messages, page, quote, followUp } = question;
     questionLog = prepareHostedQuestionLog(messages.at(-1)!.content, page?.path ?? null);
-    const pageLanguage = page?.lang ?? corpus.pages.find(source => source.url === page?.path)?.language;
+    const pageLanguage = page?.lang ?? (page && corpus.pages.find(source => source.url === page.path || source.url === page.path + "/")?.language);
     const language = resolveResponseLanguage(messages, pageLanguage ?? corpus.pages[0]?.language);
     request.signal.throwIfAborted();
     if (followUp) timing.answer("excerpt");

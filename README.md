@@ -4,7 +4,7 @@
 
 Add a chat assistant to an existing portfolio. The assistant reads your published pages and gives visitors answers with links to the sources. The Hosted assistant runs in a separate Vercel project and connects to your portfolio with a script.
 
-[Hosted V1.0 release notes and source download](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/tag/v1.2.2)
+[Hosted V1.0 release notes and source download](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/tag/v1.2.3)
 
 ## Quick Start
 
@@ -12,18 +12,20 @@ Add a chat assistant to an existing portfolio. The assistant reads your publishe
 
 Use a public HTTPS portfolio that allows custom scripts and embedded frames. This setup starts with Keyword search and cited excerpts. It requires no database or model API key.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fvincentlow02%2Fportfolio-ai-source-kit%2Ftree%2Frelease-v1.2.2&project-name=portfolio-ai-assistant&repository-name=portfolio-ai-assistant&env=PORTFOLIO_SITE_ORIGIN&envDescription=Enter%20your%20public%20HTTPS%20portfolio%20homepage%20address.)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fvincentlow02%2Fportfolio-ai-source-kit%2Ftree%2Frelease-v1.2.3&project-name=portfolio-ai-assistant&repository-name=portfolio-ai-assistant&env=PORTFOLIO_SITE_ORIGIN&envDescription=Enter%20your%20final%20public%20HTTPS%20portfolio%20origin%2C%20with%20no%20page%20path.)
 
-1. Select **Deploy with Vercel** to install Hosted V1.0 (`v1.2.2`). Choose your Vercel scope, and create the repository when prompted. Enter the final public HTTPS homepage URL as `PORTFOLIO_SITE_ORIGIN`. If your homepage redirects to a `www` address, enter that address.
+1. Select **Deploy with Vercel** to install Hosted V1.0 (`v1.2.3`). Choose your Vercel scope and create the repository when prompted. Set `PORTFOLIO_SITE_ORIGIN` to the final public HTTPS origin, such as `https://www.example.com`. Include `www` if your site redirects there. Omit the page path, port, query and fragment.
 2. Open `/setup` on the new assistant's public domain. Review the indexed pages, select **Test your assistant**, and ask about a fact on one of those pages. Open the citation to check it.
 3. Copy the script from `/setup` into your portfolio's custom code or before `</body>`. Publish your portfolio, open it in a private window, and verify the chat and citation.
 
+If your portfolio lives in a subdirectory, such as `https://example.com/portfolio`, set the origin to `https://example.com` and configure `PORTFOLIO_SOURCE_PATHS` with the exact public pages you want indexed, such as `/portfolio,/portfolio/work`. Set both values on the assistant project before building so discovery stays within the approved pages. [Source selection settings](docs/integration.md#knowledge-sources)
+
 ### Install into Next.js
 
-For the React panel and server routes in a Next.js App Router portfolio, run the native Registry installer from your app's root. This command uses the `v1.2.2` release tag. To upgrade, use the verified ref for the release you choose. [Release verification](https://github.com/vincentlow02/portfolio-ai-source-kit/actions/workflows/verify.yml?query=branch%3Arelease-v1.2.2)
+For the React panel and server routes in a Next.js App Router portfolio, run the native Registry installer from your app's root. This command uses the `v1.2.3` release tag. To upgrade, use the verified ref for the release you choose. [Release verification](https://github.com/vincentlow02/portfolio-ai-source-kit/actions/workflows/verify.yml?query=branch%3Arelease-v1.2.3)
 
 ```sh
-npx -y shadcn@4.23.0 add 'vincentlow02/portfolio-ai-source-kit/portfolio-ai#v1.2.2'
+npx -y shadcn@4.23.0 add 'vincentlow02/portfolio-ai-source-kit/portfolio-ai#v1.2.3'
 ```
 
 Review the [file targets](registry.json) before installing. Follow the installed `.portfolio-ai/SETUP.md` to connect your layout, approve public sources, and test with mocks. The tested baseline is Node 24, Next 16, and React 19. [Manual installation and upgrades](docs/integration.md#install-into-an-existing-host) · [Panel customization](components/portfolio-chat/UI_CUSTOMIZATION.md)
@@ -40,7 +42,7 @@ Either retrieval mode can supply evidence for generation. Hosted falls back to a
 
 ## Advanced Setup
 
-Use Advanced Setup to enable Generated Answers, Question Logging, or both. Copy the [GitHub Actions workflow](https://github.com/vincentlow02/portfolio-ai-source-kit/blob/v1.2.2/examples/deploy-portfolio-ai-advanced.yml) into your portfolio repository. Set the project IDs, feature flags and credentials once in GitHub Actions, then run a staged deployment and check its own URL before promoting it. The `v1.2.2` workflow deploys the verified Source Kit commit listed in the Advanced installation guide and passes model and database credentials only to the assistant's production runtime.
+Use Advanced Setup to enable Generated Answers, Question Logging, or both. Copy the [GitHub Actions workflow](https://github.com/vincentlow02/portfolio-ai-source-kit/blob/v1.2.3/examples/deploy-portfolio-ai-advanced.yml) into your portfolio repository. Set the project IDs, feature flags and credentials once in GitHub Actions, then run a staged deployment and check its own URL before promoting it. The `v1.2.3` workflow deploys the verified Source Kit commit listed in the Advanced installation guide and passes model and database credentials only to the assistant's production runtime.
 
 Follow the [Advanced installation guide](docs/advanced-setup.md) for the required settings, provider setup, database migrations and production cutover.
 
@@ -59,7 +61,7 @@ Question Logging is off by default and works independently of Generated Answers.
 
 Basic Setup, including Hybrid, makes no model API calls and incurs no model API fees. Hosting and builds use Vercel resources. You manage your own Vercel, Supabase, and model provider accounts, plans, costs, and provider-side spending controls.
 
-Generated Answers require a valid shared quota. The Advanced workflow uses Supabase to reserve estimated budget before a provider call. A reservation can be consumed even when a call fails. Consult your provider dashboard for actual billing, limits and spend. Generation sends the question and selected public passages to your provider.
+Generated Answers require a valid shared quota. The Advanced workflow uses Supabase to reserve estimated budget before a provider call. A reservation can be consumed even when a call fails. Consult your provider dashboard for actual billing, limits and spend. Generation sends the question and selected public passages to your provider. The native Next.js integration also sends recent conversation turns included in the request.
 
 Keep API keys and database credentials in GitHub Secrets and the protected server runtime. Keep them out of Git, public settings, client bundles, logs, and the source capture build. Apply the assistant's per-IP Firewall rule before sharing public chat. [Deployment security and Firewall](docs/security.md) · [Report a vulnerability](SECURITY.md)
 

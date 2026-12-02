@@ -11,6 +11,7 @@ export { b2Schema } from "./answer-schema";
 export { validateB2 } from "./grounding";
 
 export type PageContext = { pathname: string; lang?: "en" | "zh" | "ja"; sectionId?: string };
+const maxPagePathLength = 240;
 const overviewQuestion = /(?:\bwhat is\b|\bwhat's\b|\btell me about\b|是什么|什么产品|介绍|どんな|とは)/iu;
 const introductionRequest = /^(?:(?:what (?:is|was)|what['’]s|(?:tell me|learn)(?: more)? about|describe|introduce|explain)(?: (?:the|it|this|that|the project|this project))?|what does(?: (?:it|this|that|the project|this project))? do|(?:请)?(?:简单)?介绍(?:一下)?|(?:它|这个项目|该项目)?是(?:什么|什麼)(?:产品|項目|项目)?|(?:とは|とは何ですか|について(?:教えて(?:ください)?|紹介してください)|はどんな(?:プロジェクト|作品)ですか))?$/iu;
 const summarySection = /^(?:overview|summary|introduction|about(?: the project)?|project (?:overview|summary|at a glance)|简介|簡介|概述|介绍|介紹|概要|紹介|はじめに)$/iu;
@@ -125,9 +126,11 @@ export function parsePageContext(value: unknown, corpus: PortfolioCorpus, config
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid page context");
   const hint = value as Record<string, unknown>;
   if (Object.keys(hint).some(k => !["pathname", "lang", "sectionId"].includes(k)) || typeof hint.pathname !== "string" ||
-      !/^\/(?:[a-z0-9-]+\/?)*$/u.test(hint.pathname) || (hint.lang !== undefined && !(config.supportedLanguages ?? ["en", "zh", "ja"]).some(language => language === hint.lang)) ||
+      hint.pathname.length > maxPagePathLength + 1 || !/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)*\/?)?$/u.test(hint.pathname) ||
+      (hint.lang !== undefined && !(config.supportedLanguages ?? ["en", "zh", "ja"]).some(language => language === hint.lang)) ||
       (hint.sectionId !== undefined && (typeof hint.sectionId !== "string" || !/^[a-zA-Z0-9_-]+$/u.test(hint.sectionId)))) throw new Error("Invalid page context");
   const path = hint.pathname === "/" ? "/" : hint.pathname.replace(/\/$/u, "");
+  if (path.length > maxPagePathLength) throw new Error("Invalid page context");
   const page = corpus.pages.find(p => pathnameOf(p.url) === path && (!hint.lang || p.language === hint.lang));
   if (!page || (config.requireCaseStudyUnder && path.startsWith(config.requireCaseStudyUnder) && page.kind !== "case-study")) throw new Error("Unknown page");
   if (hint.sectionId && !corpus.chunks.some(c => pathnameOf(c.sourceUrl) === path && c.sectionId === hint.sectionId && (!hint.lang || c.language === hint.lang))) throw new Error("Unknown section");
