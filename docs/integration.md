@@ -14,8 +14,20 @@ Start with [Basic Setup](../README.md#basic-setup) and use your existing publish
 2. Merge the dependencies and scripts from [`examples/atlas-portfolio/package.json`](../examples/atlas-portfolio/package.json) into your host. This example uses Node 24, Next 16 and React 19; verify compatibility if your stack differs. Do not replace your existing layout or lockfile. Run your package manager to update the lockfile.
 3. Adapt the Atlas [server configuration](../examples/atlas-portfolio/portfolio-assistant.server.ts), [chat route](../examples/atlas-portfolio/app/api/studio-assistant/route.ts) and [click route](../examples/atlas-portfolio/app/api/studio-assistant/click/route.ts). Use the Node runtime and allow enough time for the 45-second provider deadline. Set `chatRoutes` and output tracing as in [Atlas's Next configuration](../examples/atlas-portfolio/next.config.ts).
 4. Import `PortfolioChatPanel` from your installed `components/portfolio-chat/portfolio-chat-panel` in your root layout as in [Atlas](../examples/atlas-portfolio/app/layout.tsx). Set your own owner name, paths, endpoint, languages and suggestions. The panel takes only browser-safe options; keep database and model credentials on the server.
-5. Create `portfolio-knowledge.config.ts` based on the [Atlas manifest](../examples/atlas-portfolio/portfolio-knowledge.config.ts). Use `tsx scripts/portfolio-knowledge/publish.mts` as the build command so the Next build, corpus and file tracing stay synchronized. Run `npm run build` from your host directory before starting local chat, and rebuild when the approved sources change. Update `publishedPaths` in the panel when published routes change.
+5. Create `portfolio-knowledge.config.ts` based on the [Atlas manifest](../examples/atlas-portfolio/portfolio-knowledge.config.ts). Use `tsx scripts/portfolio-knowledge/publish.mts` as the build command so the Next build, corpus and file tracing stay synchronized. Before building, merge `/.portfolio-knowledge/` into the application directory's `.gitignore`. From that directory, `git check-ignore .portfolio-knowledge/corpus.json` should print the corpus path. The snapshot can contain the names of excluded routes. Run `npm run build` before starting local chat, and rebuild when the approved sources change. Update `publishedPaths` in the panel when published routes change.
 6. Copy the environment template to your host's `.env.local` and set `PORTFOLIO_AI_LOCAL_DEV=1`. Run `node scripts/portfolio-chat/dev-server.mjs` and open the `127.0.0.1` URL it prints. For native generation, use `PORTFOLIO_AI_MODEL_ENABLED=1` and configure separate runtime credentials and quota. Existing installations should move shared `SUPABASE_*` settings into the AIK quota variables and configure a dedicated analytics connection if used. [Environment template](../examples/atlas-portfolio/.env.example) · [Security and deployment](security.md#isolate-builds-and-runtime-credentials)
+
+### Build a native installation on Vercel
+
+The native build launches Chrome to read the generated pages. On Vercel's Amazon Linux build image, prepend `dnf install -y nss nspr &&` to the host's Install Command. Keep the host's package manager, lockfile, and existing install steps. For an npm host whose install command is `npm ci`, merge this setting into the host's `vercel.json`:
+
+```json
+{
+  "installCommand": "dnf install -y nss nspr && PUPPETEER_SKIP_DOWNLOAD=true npm ci"
+}
+```
+
+The build downloads the Kit's verified Chrome separately. Keep model and database credentials out of the build environment. [Vercel build image](https://vercel.com/docs/builds/build-image) · [Build and runtime credentials](security.md#isolate-builds-and-runtime-credentials)
 
 ### Upgrade a customized installation
 
@@ -26,6 +38,8 @@ Keep the Kit version or commit you installed. On a branch of your portfolio, com
 For Hosted and Vite preview, pages must open at their direct URLs and show their content inside `<main>`. Capture allows same-origin scripts and styles and blocks page-initiated fetch and XHR. Use `/` or lowercase paths with letters, digits and hyphens. The reader can index eligible pages throughout the site. It treats `/projects/<slug>`, `/work/<slug>`, and `/case-studies/<slug>` as project pages. For a custom route, mark the main element with `<main data-portfolio-project="field-notes">` to supply project context. Keep one case study per project ID and language. If a Vite SPA returns 404 at a direct URL, configure a host rewrite. [Vercel Vite rewrites](https://vercel.com/docs/frameworks/frontend/vite#using-vite-to-make-spas)
 
 Hosted discovers sources automatically at build time. It checks up to 50 candidate pages from the homepage, sitemaps, and links on the same site. The `PortfolioAI` crawler applies `robots.txt`, skips private and non-indexable pages, and reads visible English, Chinese, or Japanese content.
+
+Use each page's final address, including a trailing slash when the site serves one. Hosted discovery can resolve one same-site redirect that changes only the final slash.
 
 If `robots.txt` is missing, discovery continues. If the file is temporarily unavailable or redirects off-site, the build stops. Check the public site and retry the build after fixing the response.
 

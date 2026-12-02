@@ -43,6 +43,7 @@ const maxMetadataBytes = 1024 * 1024;
 const utilityRoute = /^\/(?:admin|account|auth|dashboard|drafts?|login|logout|preview|register|settings|sign-?in|sign-?out|sign-?up)(?:\/|$)/iu;
 const sitemapPath = /^\/(?:[a-z0-9_-]+\/)*(?:[a-z0-9._-]+\.xml|sitemap(?:[-_][a-z0-9_-]+)?)$/iu;
 const reservedPath = /^\/(?:api|_next|private|\.portfolio-knowledge)(?:\/|$)/iu;
+const redirectStatuses = [301, 302, 303, 307, 308];
 
 function sameOriginUrl(value: string, origin: string, base = origin) {
   try {
@@ -54,7 +55,7 @@ function sameOriginUrl(value: string, origin: string, base = origin) {
 function pagePath(value: string, origin: string) {
   const url = sameOriginUrl(value, origin);
   if (!url) return;
-  const pathname = url.pathname.replace(/\/$/u, "") || "/";
+  const pathname = url.pathname;
   if (utilityRoute.test(pathname) || reservedPath.test(pathname)) return { path: pathname, reason: skipReason.restricted };
   if (url.search) {
     const language = url.searchParams.get("lang");
@@ -71,13 +72,38 @@ function pagePath(value: string, origin: string) {
   }
 }
 
+function resourceHttpError(resource: Partial<ResponseForRequest>) {
+  const location = Object.entries(resource.headers ?? {}).find(([name]) => name.toLowerCase() === "location")?.[1];
+  return new HostedResourceHttpError(resource.status ?? 0, Array.isArray(location) ? location[0] : location);
+}
+
+async function hostedPagePath(origin: string, path: string, loadResource: LoadResource) {
+  const request = new URL(path, origin);
+  if (request.pathname === "/") return path;
+  let error: HostedResourceHttpError;
+  try {
+    const result = await loadResource(request.href);
+    if (result.status === 200) return path;
+    error = resourceHttpError(result);
+  } catch (cause) {
+    if (!(cause instanceof HostedResourceHttpError)) throw cause;
+    error = cause;
+  }
+  if (!redirectStatuses.includes(error.status) || !error.location) return path;
+
+  // Keep the browser's exact navigation rule. Resolve one same-origin
+  // redirect only when the final slash is the sole change.
+  const destination = sameOriginUrl(error.location, origin, request.href);
+  const alternate = request.pathname.endsWith("/") ? request.pathname.slice(0, -1) : request.pathname + "/";
+  return destination?.pathname === alternate && destination.search === request.search && !destination.hash
+    ? alternate + destination.search
+    : path;
+}
+
 async function readMetadata(url: string, contentType: RegExp, loadResource?: LoadResource) {
   if (loadResource) {
     const resource = await loadResource(url);
-    if (resource.status !== 200) {
-      const location = Object.entries(resource.headers ?? {}).find(([name]) => name.toLowerCase() === "location")?.[1];
-      throw new HostedResourceHttpError(resource.status ?? 0, Array.isArray(location) ? location[0] : location);
-    }
+    if (resource.status !== 200) throw resourceHttpError(resource);
     if (!contentType.test(resource.contentType ?? "") || !resource.body) return "";
     if (Buffer.byteLength(resource.body) > maxMetadataBytes) throw new Error("Metadata size limit exceeded");
     return typeof resource.body === "string" ? resource.body : Buffer.from(resource.body).toString("utf8");
@@ -115,7 +141,7 @@ async function readRobots(origin: string, loadResource?: LoadResource) {
     } catch (error) {
       if (error instanceof HostedResourceHttpError) {
         if (error.status === 404 || error.status === 410) return parseRobotsPolicy("");
-        if ([301, 302, 303, 307, 308].includes(error.status) && error.location) {
+        if (redirectStatuses.includes(error.status) && error.location) {
           const destination = sameOriginUrl(error.location, origin, url);
           if (destination && !destination.search && !destination.hash && destination.href.length <= 1024 &&
               !reservedPath.test(destination.pathname) && !utilityRoute.test(destination.pathname)) {
@@ -245,12 +271,16 @@ async function scanPortfolio(browser: Browser, value: string, loadResource?: Loa
   const rejectedLinks = new Set<string>();
   let limitReached = false;
 
+  function restriction(path: string) {
+    if (hostedPathExcluded(path, excludePaths)) return skipReason.excluded;
+    if (!robots.allows(path)) return skipReason.robots;
+  }
+
   function offerLink(value: string) {
     const candidate = pagePath(value, origin);
     if (!candidate) return;
     const { path } = candidate;
-    const reason = candidate.reason ?? (hostedPathExcluded(path, excludePaths) ? skipReason.excluded : undefined)
-      ?? (robots.allows(path) ? undefined : skipReason.robots);
+    const reason = candidate.reason ?? restriction(path);
     if (reason) {
       if (path.length > 240 || rejectedLinks.has(path)) return;
       if (rejectedLinks.size >= maxPages) { limitReached = true; return; }
@@ -274,10 +304,17 @@ async function scanPortfolio(browser: Browser, value: string, loadResource?: Loa
     return loadResource(value);
   });
 
+  async function inspect(path: string): Promise<Inspection> {
+    const finalPath = loadAllowedResource ? await hostedPagePath(origin, path, loadAllowedResource) : path;
+    const reason = pagePath(finalPath, origin)?.reason ?? restriction(finalPath);
+    if (reason) return { links: [], reason };
+    return inspectCandidate(browser, origin, finalPath, loadAllowedResource);
+  }
+
   for (let index = 0; index < queued.length;) {
     const paths = queued.slice(index, index + batchSize);
     index += paths.length;
-    const batch = await Promise.allSettled(paths.map(path => inspectCandidate(browser, origin, path, loadAllowedResource)));
+    const batch = await Promise.allSettled(paths.map(inspect));
     for (const [batchIndex, result] of batch.entries()) {
       const path = paths[batchIndex];
       if (result.status !== "fulfilled") {
@@ -287,6 +324,7 @@ async function scanPortfolio(browser: Browser, value: string, loadResource?: Loa
       const inspection = result.value;
       limitReached ||= Boolean(inspection.limitReached);
       if ("source" in inspection) {
+        if (accepted.some(candidate => candidate.source.page.url === inspection.source.source.page.url)) continue;
         try {
           validateSourcePlan([...accepted.map(candidate => candidate.source), inspection.source.source]);
           accepted.push(inspection.source);
@@ -315,13 +353,15 @@ export async function buildDiscoveredCorpus(browser: Browser, origin: string, lo
   if (!accepted.length) {
     throw new Error("Automatic discovery found no eligible public pages. Check the site's robots.txt, sitemap, and visible main content");
   }
-  const protectedPaths = new Set(report.skipped.filter(({ reason }) => reason === skipReason.protected || reason === skipReason.noindex).map(({ path }) => path));
+  const pathIdentity = ({ pathname, search }: URL) => (pathname.replace(/\/$/u, "") || "/") + search;
+  const protectedPaths = new Set(report.skipped.filter(({ reason }) => reason === skipReason.protected || reason === skipReason.noindex)
+    .map(({ path }) => pathIdentity(new URL(path, origin))));
   const linksByPage = new Map(accepted.map(({ source, links }) => [source.page.url, links.filter(({ href }) => {
     const url = new URL(href, origin);
     if (url.origin !== origin) return true;
-    const pathname = url.pathname.replace(/\/$/u, "") || "/";
-    return !hostedPathExcluded(pathname, excludePaths) && !protectedPaths.has(pathname + url.search) &&
-      !utilityRoute.test(pathname) && robots.allows(url.pathname + url.search);
+    const path = url.pathname + url.search;
+    return !hostedPathExcluded(path, excludePaths) && !protectedPaths.has(pathIdentity(url)) &&
+      !utilityRoute.test(url.pathname) && robots.allows(path);
   })]));
   const corpus = await buildKnowledgeCorpus(accepted.map(candidate => candidate.source), "hosted", async ({ page }) => linksByPage.get(page.url));
   return { corpus, report };

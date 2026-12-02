@@ -56,7 +56,10 @@ function matchesInSection(chunks: PortfolioChunk[], text: string): VerifiedSelec
 export function verifySelection(value: unknown, corpus: PortfolioCorpus, page: ReturnType<typeof parsePageContext>): VerifiedSelection {
   if (!value || typeof value !== "object" || Array.isArray(value) || !page) throw new Error("Invalid selection");
   const selection = value as Record<string, unknown>;
-  if (Object.keys(selection).some(key => !["pagePath", "text", "sectionId"].includes(key)) || selection.pagePath !== page.path || typeof selection.text !== "string" || selection.text.trim().length < 3 || selection.text.length > 1200 || (selection.sectionId !== null && selection.sectionId !== undefined && typeof selection.sectionId !== "string")) throw new Error("Invalid selection");
+  if (Object.keys(selection).some(key => !["pagePath", "text", "sectionId"].includes(key)) ||
+      (selection.pagePath !== page.path && (page.path === "/" || selection.pagePath !== page.path + "/")) ||
+      typeof selection.text !== "string" || selection.text.trim().length < 3 || selection.text.length > 1200 ||
+      (selection.sectionId !== null && selection.sectionId !== undefined && typeof selection.sectionId !== "string")) throw new Error("Invalid selection");
   const text = normalize(selection.text);
   const excluded = corpus.report.exclusions.map(entry => entry.pathname);
   const approvedPages = new Map(corpus.pages.filter(source => isInternalSource(source.url) && !isExcludedLink(source.url, excluded) &&

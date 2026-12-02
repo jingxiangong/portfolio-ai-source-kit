@@ -128,8 +128,9 @@
   function currentPage() {
     const pathname = location.pathname.replace(/\/$/u, "") || "/";
     const lang = new URLSearchParams(location.search).get("lang");
-    const source = lang ? `${pathname}?lang=${lang}` : pathname;
-    if (!approved.has(source) || document.querySelector('[data-portfolio-access="protected"], input[type="password"]')) return;
+    const query = lang ? `?lang=${lang}` : "";
+    if ((!approved.has(location.pathname + query) && !approved.has(pathname + query)) ||
+        document.querySelector('[data-portfolio-access="protected"], input[type="password"]')) return;
     const robots = document.querySelectorAll('meta[name="robots" i], meta[name="googlebot" i], meta[name="portfolioai" i]');
     if (Array.from(robots).some(meta => /\b(?:noindex|none)\b/iu.test(meta.getAttribute("content") ?? ""))) return;
     return { pathname, ...(lang ? { lang } : {}) };

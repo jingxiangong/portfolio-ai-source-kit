@@ -12,11 +12,13 @@ Add a chat assistant to an existing portfolio. The assistant reads your publishe
 
 Use a public HTTPS portfolio that allows custom scripts and embedded frames. This setup starts with Keyword search and cited excerpts. It requires no database or model API key.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fvincentlow02%2Fportfolio-ai-source-kit%2Ftree%2Frelease-v1.2.2&project-name=portfolio-ai-assistant&repository-name=portfolio-ai-assistant&env=PORTFOLIO_SITE_ORIGIN&envDescription=Enter%20your%20public%20HTTPS%20portfolio%20homepage%20address.)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fvincentlow02%2Fportfolio-ai-source-kit%2Ftree%2Frelease-v1.2.2&project-name=portfolio-ai-assistant&repository-name=portfolio-ai-assistant&env=PORTFOLIO_SITE_ORIGIN&envDescription=Enter%20your%20final%20public%20HTTPS%20portfolio%20origin%2C%20with%20no%20page%20path.)
 
-1. Select **Deploy with Vercel** to install Hosted V1.0 (`v1.2.2`). Choose your Vercel scope, and create the repository when prompted. Enter the final public HTTPS homepage URL as `PORTFOLIO_SITE_ORIGIN`. If your homepage redirects to a `www` address, enter that address.
+1. Select **Deploy with Vercel** to install Hosted V1.0 (`v1.2.2`). Choose your Vercel scope and create the repository when prompted. Set `PORTFOLIO_SITE_ORIGIN` to the final public HTTPS origin, such as `https://www.example.com`. Include `www` if your site redirects there. Omit the page path, port, query and fragment.
 2. Open `/setup` on the new assistant's public domain. Review the indexed pages, select **Test your assistant**, and ask about a fact on one of those pages. Open the citation to check it.
 3. Copy the script from `/setup` into your portfolio's custom code or before `</body>`. Publish your portfolio, open it in a private window, and verify the chat and citation.
+
+If your portfolio lives in a subdirectory, such as `https://example.com/portfolio`, set the origin to `https://example.com` and configure `PORTFOLIO_SOURCE_PATHS` with the exact public pages you want indexed, such as `/portfolio,/portfolio/work`. Set both values on the assistant project before building so discovery stays within the approved pages. [Source selection settings](docs/integration.md#knowledge-sources)
 
 ### Install into Next.js
 
@@ -59,7 +61,7 @@ Question Logging is off by default and works independently of Generated Answers.
 
 Basic Setup, including Hybrid, makes no model API calls and incurs no model API fees. Hosting and builds use Vercel resources. You manage your own Vercel, Supabase, and model provider accounts, plans, costs, and provider-side spending controls.
 
-Generated Answers require a valid shared quota. The Advanced workflow uses Supabase to reserve estimated budget before a provider call. A reservation can be consumed even when a call fails. Consult your provider dashboard for actual billing, limits and spend. Generation sends the question and selected public passages to your provider.
+Generated Answers require a valid shared quota. The Advanced workflow uses Supabase to reserve estimated budget before a provider call. A reservation can be consumed even when a call fails. Consult your provider dashboard for actual billing, limits and spend. Generation sends the question and selected public passages to your provider. The native Next.js integration also sends recent conversation turns included in the request.
 
 Keep API keys and database credentials in GitHub Secrets and the protected server runtime. Keep them out of Git, public settings, client bundles, logs, and the source capture build. Apply the assistant's per-IP Firewall rule before sharing public chat. [Deployment security and Firewall](docs/security.md) · [Report a vulnerability](SECURITY.md)
 

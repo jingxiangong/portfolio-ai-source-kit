@@ -64,6 +64,17 @@ test("publication checks the whole source plan before verifying or reading any s
   }), /overlaps a protected route/);
 });
 
+test("trailing-slash sources keep their exact citation and share route checks", async () => {
+  const withSlash = { ...md, page: { ...md.page, url: "/work/lantern/" } };
+  const build = (sources: readonly KnowledgeSource[]) => buildKnowledgeCorpus(sources, "with-slash", async () => {});
+  const corpus = await build([withSlash]);
+  assert.deepEqual(parsePortfolioCorpus(corpus), corpus);
+  assert.equal(corpus.chunks.find(chunk => chunk.sectionId === "research")?.sourceUrl, "/work/lantern/#research");
+  await assert.rejects(build([md, withSlash]), /Duplicate source URL/);
+  await assert.rejects(build([withSlash, { access: "protected", url: "/work/" }]), /overlaps a protected route/);
+  await assert.rejects(build([{ ...withSlash, page: { ...withSlash.page, url: "/work/lantern//" } }]), /Invalid portfolio source URL/);
+});
+
 test("a rebuilt snapshot removes revoked passages and rejects stale or corrupted input", async () => {
   const verify = async () => {};
   const before = await buildKnowledgeCorpus(docs, "previous-build", verify);

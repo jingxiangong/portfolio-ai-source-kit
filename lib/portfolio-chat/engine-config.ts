@@ -35,7 +35,7 @@ export type PortfolioChatConfig = {
 
 const sourceOrigin = "https://portfolio.invalid";
 export function sourcePath(url: string): string {
-  return new URL(url, sourceOrigin).pathname;
+  return new URL(url, sourceOrigin).pathname.replace(/\/$/u, "") || "/";
 }
 
 export function isInternalSource(url: string): boolean {

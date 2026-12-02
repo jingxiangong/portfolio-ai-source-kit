@@ -24,6 +24,16 @@ test("generic project details retain project context and localized overview choo
   assert.equal(pack.entries[0].chunk.sourceUrl, "/works/rantern");
 });
 
+test("page context checks path syntax and length before the published page lookup", () => {
+  const longestPath = "/" + "a".repeat(239);
+  const pages = { ...corpus, pages: [...corpus.pages, { ...corpus.pages[0], url: longestPath }] };
+  assert.equal(parsePageContext({ pathname: "/lantern/process/" }, pages)?.path, "/lantern/process");
+  assert.equal(parsePageContext({ pathname: longestPath + "/" }, pages)?.path, longestPath);
+  assert.throws(() => parsePageContext({ pathname: longestPath + "a" }, pages), /Invalid page context/);
+  assert.throws(() => parsePageContext({ pathname: "/lantern//process" }, pages), /Invalid page context/);
+  assert.throws(() => parsePageContext({ pathname: "/work/unpublished" }, pages), /Unknown page/);
+});
+
 test("evidence delimiters stay inside data and fabricated claims cannot acquire citations", async () => {
   const messages = [user("What is Lantern?")];
   const pack = await buildB2Pack(corpus, messages, null, "en");

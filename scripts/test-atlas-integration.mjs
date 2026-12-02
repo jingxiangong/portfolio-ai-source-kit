@@ -133,6 +133,7 @@ try {
     const pageContext = { pathname: "/work/lantern", lang: "en" };
     assert.equal((await call(origin, "Tell me about Lantern", { pageContext }, false)).status, 401);
     assert.equal((await call(origin, "Tell me about Lantern", { pageContext: { pathname: "/work/undisclosed", lang: "en" } })).status, 400);
+  assert.equal((await call(origin, "Tell me about Lantern", { pageContext: { pathname: "/work/" + "p".repeat(240), lang: "en" } })).status, 400);
     const quote = { pagePath: "/work/lantern", text: "The team tested tactile signs at six libraries.", sectionId: "research" };
     assert.equal((await call(origin, "What are the tactile signs?", { pageContext, selectionContext: { ...quote, text: "An invented passage" } })).status, 400);
     const reply = await call(origin, "Which libraries tested tactile signs?", { pageContext, selectionContext: quote });
