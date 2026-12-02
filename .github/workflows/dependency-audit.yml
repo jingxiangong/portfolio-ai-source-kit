@@ -1,0 +1,31 @@
+name: Audit dependencies
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Audit kit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Audit all kit dependencies
+        if: ${{ !cancelled() }}
+        run: npm audit --include=dev --audit-level=high
+      - name: Audit Atlas production dependencies
+        if: ${{ !cancelled() }}
+        working-directory: examples/atlas-portfolio
+        run: npm audit --omit=dev --audit-level=high
+      - name: Audit all Atlas dependencies
+        if: ${{ !cancelled() }}
+        working-directory: examples/atlas-portfolio
+        run: npm audit --include=dev --audit-level=high
