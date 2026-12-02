@@ -72,7 +72,15 @@ jobs:
               cd /tmp/kit
               unzip -q /tmp/source.zip
               export PATH=/opt/node/bin:$PATH VERCEL=1
+              # Reproduce Hobby builds that start without the Chrome NSS libraries.
+              for package in nss nspr nss-util; do
+                if rpm -q "$package" >/dev/null; then rpm -e --nodeps "$package"; fi
+              done
+              test ! -e /usr/lib64/libnspr4.so
+              test ! -e /usr/lib64/libnss3.so
+              test ! -e /usr/lib64/libnssutil3.so
               node -pe "require(\"./vercel.json\").installCommand" | bash -e
+              rpm -q nss nspr nss-util
               chrome=$(bash scripts/portfolio-knowledge/install-hosted-chrome.sh)
               libraries=$(ldd "$chrome")
               if grep -Fq "not found" <<<"$libraries"; then
