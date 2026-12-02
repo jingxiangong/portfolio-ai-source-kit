@@ -67,6 +67,10 @@ async function buildHosted(retrieval: "hybrid" | "keyword", workdir = fixture) {
   assert.ok(!paths.some(path => /\/(?:@sparticuz\/chromium|puppeteer(?:-core)?)\//u.test(path)), "The build-time browser must stay out of the Hosted function trace");
   if (retrieval === "keyword") {
     assert.ok(!paths.some(path => /\/(?:onnxruntime-(?:node|common)|@huggingface\/tokenizers)\//u.test(path)), "Keyword mode must omit embedding runtime packages");
+  } else {
+    const nativeDir = `/onnxruntime-node/bin/napi-v6/${process.platform}/${process.arch}/`;
+    assert.ok(paths.some(path => path.endsWith(nativeDir + "onnxruntime_binding.node")), "Hybrid must trace the native inference binding for the deployment platform");
+    assert.ok(paths.some(path => path.includes(nativeDir) && /\/(?:libonnxruntime\.so(?:\.[\d.]+)?|libonnxruntime(?:\.[\d.]+)?\.dylib|onnxruntime\.dll)$/u.test(path)), "Hybrid must trace the CPU inference library");
   }
   const traced = new Set([route, ...files.map(file => resolve(dirname(route), file))]);
   const sizes = await Promise.all([...traced].map(file => stat(file)));

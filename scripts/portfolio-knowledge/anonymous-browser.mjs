@@ -1,10 +1,10 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { parseEnv } from "node:util";
+import { parseEnv, promisify } from "node:util";
 import puppeteer from "puppeteer";
 
 // Launch with OS paths and locale settings instead of app and CI credentials.
@@ -30,9 +30,11 @@ export async function launchBrowser(extraArgs = []) {
       });
       if (hasCaptureCredentials(parseEnv(local))) throw new Error(credentialsError);
     }
-    const { default: chromium } = await import("@sparticuz/chromium");
+    const env = browserEnvironment();
+    const installer = fileURLToPath(new URL("./install-hosted-chrome.sh", import.meta.url));
+    const { stdout } = await promisify(execFile)("bash", [installer], { env });
     return puppeteer.launch({
-      headless: "shell", executablePath: await chromium.executablePath(), env: browserEnvironment(),
+      headless: true, executablePath: stdout.trim(), env,
       args: ["--no-sandbox", "--disable-setuid-sandbox", ...extraArgs],
     });
   }

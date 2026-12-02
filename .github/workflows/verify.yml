@@ -23,7 +23,7 @@ jobs:
           --health-retries 5
     env:
       PUPPETEER_SKIP_DOWNLOAD: "true"
-      ONNXRUNTIME_NODE_INSTALL_CUDA: "skip"
+      ONNXRUNTIME_NODE_INSTALL: "skip"
       PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -58,10 +58,34 @@ jobs:
           python3 scripts/test-audit-release-zip.py "$RUNNER_TEMP/source.zip" HEAD
           mkdir "$RUNNER_TEMP/archive-check"
           unzip -q "$RUNNER_TEMP/source.zip" -d "$RUNNER_TEMP/archive-check"
+      - name: Render a Hosted page on Amazon Linux 2023
+        run: |
+          node_root=$(dirname "$(dirname "$(command -v node)")")
+          docker run --rm \
+            -v "$RUNNER_TEMP/source.zip:/tmp/source.zip:ro" \
+            -v "$node_root:/opt/node:ro" \
+            public.ecr.aws/amazonlinux/amazonlinux:2023.11.20260509.0 bash -euo pipefail -c '
+              # Browser-related packages in the documented Vercel build image.
+              dnf install -y alsa-lib at-spi2-atk atk bsdtar cups-libs gtk3 libXcomposite \
+                libXcursor libXi libXrandr libXScrnSaver libXtst libglvnd-glx libstdc++ pango tar unzip
+              mkdir -p /tmp/kit
+              cd /tmp/kit
+              unzip -q /tmp/source.zip
+              export PATH=/opt/node/bin:$PATH VERCEL=1
+              node -pe "require(\"./vercel.json\").installCommand" | bash -e
+              chrome=$(bash scripts/portfolio-knowledge/install-hosted-chrome.sh)
+              libraries=$(ldd "$chrome")
+              if grep -Fq "not found" <<<"$libraries"; then
+                echo "$libraries" >&2
+                exit 1
+              fi
+              node scripts/test-hosted-browser.mjs
+            '
       - name: Test the extracted release (offline, native and Hosted)
         working-directory: ${{ runner.temp }}/archive-check
         run: |
           npm ci --no-audit --no-fund
+          env -u PUPPETEER_EXECUTABLE_PATH VERCEL=1 node scripts/test-hosted-browser.mjs
           npm run test:offline
           npm run test:integration
           node --import tsx scripts/test-hosted-integration.mts
