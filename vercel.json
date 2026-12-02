@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "buildCommand": "NEXT_TELEMETRY_DISABLED=1 npm run build",
-  "installCommand": "PUPPETEER_SKIP_DOWNLOAD=true ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm ci"
+  "installCommand": "PUPPETEER_SKIP_DOWNLOAD=true ONNXRUNTIME_NODE_INSTALL=skip npm ci"
 }

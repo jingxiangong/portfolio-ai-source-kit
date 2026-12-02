@@ -142,7 +142,7 @@ curl --silent --fail --max-time 20 --output /dev/null --request POST -- "$PORTFO
 
 ## Hosting limits and retrieval
 
-On Hosted, keyword is the default. It uses local keyword search with cited excerpts and skips embedding model downloads and inference. Set `PORTFOLIO_RETRIEVAL_MODE=hybrid` when you need stronger paraphrase or cross-language matching. The hybrid build downloads about 135 MB of local embedding model files and stores passage vectors in the private snapshot. Normal requests encode only the question. On a Linux CPU host with a custom install command, set `ONNXRUNTIME_NODE_INSTALL_CUDA=skip` before installing dependencies. The included Vercel install command already sets this. [Retrieval architecture](architecture.md#retrieval-modes)
+On Hosted, keyword is the default. It uses local keyword search with cited excerpts and skips embedding model downloads and inference. Set `PORTFOLIO_RETRIEVAL_MODE=hybrid` when you need stronger paraphrase or cross-language matching. The hybrid build downloads about 135 MB of local embedding model files and stores passage vectors in the private snapshot. Normal requests encode only the question. On a Linux CPU host with a custom install command, set `ONNXRUNTIME_NODE_INSTALL=skip` before installing dependencies. The included Vercel install command already sets this. [Retrieval architecture](architecture.md#retrieval-modes)
 
 For a large portfolio, use an exact path list or manifest to focus on key pages. `/setup` shows the number of pages, passages, and snapshot size. Check these alongside build time and cold-start latency before expanding further. Both retrieval modes use a private file snapshot and an in-process index. The optional Supabase setup is for model quota or question records.
 

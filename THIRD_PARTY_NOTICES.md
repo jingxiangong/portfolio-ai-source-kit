@@ -13,9 +13,9 @@ The source kit relies on separately installed third-party packages. No dependenc
 | `next`, `react`, `react-dom`, `react-markdown` | MIT |
 | `onnxruntime-node` | MIT |
 | `remark-gfm`, `remark-parse`, `remark-mdx`, `unified`, `zod` | MIT |
-| `@sparticuz/chromium`, `tsx`, `@types/node`, `@types/react`, `@types/react-dom` | MIT |
+| `tsx`, `@types/node`, `@types/react`, `@types/react-dom` | MIT |
 
-Browser binaries and their bundled components can have additional terms. Check the exact versions and licenses in the host's installed dependency tree. This list is an inventory, not a substitute for the original license texts or a complete transitive audit.
+Hosted builds on Vercel download Google Chrome Stable from Google's Linux package repository. Browser binaries and their bundled components can have additional terms. Check the exact versions and licenses in the host's installed dependency tree. This list is an inventory, not a substitute for the original license texts or a complete transitive audit. [Google Chrome terms](https://www.google.com/chrome/terms/)
 
 The embedded chat serves Geist from the installed Next.js package under the SIL Open Font License 1.1. [Geist license](components/portfolio-chat/widget/geist-OFL.txt)
 

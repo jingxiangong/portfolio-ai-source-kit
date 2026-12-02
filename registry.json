@@ -16,7 +16,7 @@
         "@orama/tokenizers@3.1.18",
         "ai@7.0.166",
         "lucide-react@1.61.0",
-        "onnxruntime-node@1.21.0",
+        "onnxruntime-node@1.31.1",
         "react-markdown@10.1.0",
         "remark-gfm@4.0.1",
         "remark-parse@11.0.0",
@@ -25,7 +25,6 @@
         "zod@4.6.7"
       ],
       "devDependencies": [
-        "@sparticuz/chromium@153.0.0",
         "puppeteer@25.18.1",
         "tsx@4.23.15"
       ],
@@ -224,6 +223,11 @@
           "path": "scripts/portfolio-knowledge/anonymous-browser.mjs",
           "type": "registry:file",
           "target": "~/scripts/portfolio-knowledge/anonymous-browser.mjs"
+        },
+        {
+          "path": "scripts/portfolio-knowledge/install-hosted-chrome.sh",
+          "type": "registry:file",
+          "target": "~/scripts/portfolio-knowledge/install-hosted-chrome.sh"
         },
         {
           "path": "scripts/portfolio-knowledge/publish.mts",
