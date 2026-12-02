@@ -219,9 +219,12 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
   const eligibleSet = new Set(eligible);
   const coveredProjects = new Set(retrieval.qualifiedMatches.filter(c => eligibleSet.has(c)).map(c => c.projectId));
   const missingProjects = projects.filter(id => !coveredProjects.has(id));
+  // A bare English testing clarification can use the same complete question
+  // when Hybrid misses evidence for one of the explicitly compared projects.
+  const retryGenericTesting = genericJapaneseTesting || (!keywordMode && scopedTestingClarification);
   if (resolved.carryComparison && !skipRetrieval &&
-      !selectedChunk && missingProjects.length && (genericJapaneseTesting || /検証/u.test(query))) {
-    const englishOnly = genericJapaneseTesting && missingProjects.every(id =>
+      !selectedChunk && missingProjects.length && (retryGenericTesting || /検証/u.test(query))) {
+    const englishOnly = retryGenericTesting && missingProjects.every(id =>
       eligible.some(c => c.projectId === id && c.language === "en") &&
       !eligible.some(c => c.projectId === id && c.language !== "en"));
     const alternative = englishOnly ? "How were the projects tested?" :
@@ -230,6 +233,7 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
       const retry = await retrieveEvidence(corpus, [{ role: "user", content: alternative }], config, timing, projects);
       for (const chunk of retry.qualifiedMatches) {
         if (!chunk.projectId || coveredProjects.has(chunk.projectId) || !eligibleSet.has(chunk)) continue;
+        if (englishOnly && !describesCompletedEnglishTest(chunk.content)) continue;
         retrieval.qualifiedMatches.push(chunk);
         const score = retry.scores.get(chunk.chunkId);
         if (score !== undefined) retrieval.scores.set(chunk.chunkId, score);
