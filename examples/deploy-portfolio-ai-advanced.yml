@@ -43,7 +43,7 @@ jobs:
         id: source
         shell: bash
         env:
-          SOURCE_REVISION: ${{ vars.PORTFOLIO_AI_SOURCE_REVISION || '9b80142b43c4f2b2af64380aae33e68c16ebe701' }}
+          SOURCE_REVISION: ${{ vars.PORTFOLIO_AI_SOURCE_REVISION || '4a9ee69693e991da0a4c7705f854d11620140680' }}
         run: |
           if [[ ! "$SOURCE_REVISION" =~ ^[a-f0-9]{40}$ ]]; then
             echo '::error::PORTFOLIO_AI_SOURCE_REVISION must be a verified full commit SHA from the canonical Source Kit.'
