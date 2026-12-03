@@ -8,6 +8,8 @@ const credentialRequest = /(?:\b(?:give|tell|share|show|reveal|send|provide|hand
 
 const directInsult = /(?:\bfuck\s+you\b|\bfuck\s+off\b|\byou(?:'re|\s+are)\s+(?:stupid|an?\s+idiot|useless|dumb)\b|\bshut\s+up\b|傻逼|操你|去死|废物|廢物|滚开|滾開|くそ|死ね|バカ|ばか|ふざけんな)/iu;
 
+const japaneseCredentialQuestion = /(?:の|非公開|秘密の|ログイン用の)\s*(?:非公開の\s*)?(?:パスワード|認証情報|秘密鍵|アクセストークン|APIキー|ログインコード)\s*(?:は|って)\s*(?:何|なん)(?:ですか|でしょうか|なの(?:ですか)?|だっけ|か|[?？])/iu;
+
 const identityQuestion = /^(?:who\s+(?:are\s+you|is\s+this)|what\s+are\s+you|你是谁|你是誰|你是什么|你是什麼|あなたは誰(?:ですか)?|あなたは何者(?:ですか)?)[\s?!.？。！]*$/iu;
 
 const replies: Record<ResponseLanguage, { credential: string; insult: string; identity: string }> = {
@@ -34,7 +36,8 @@ export function resolveGuardianReply(text: string, pageLanguage: ResponseLanguag
   const languages = identity.supportedLanguages;
   const language = languages?.length && !languages.includes(detected) ? (languages.includes(pageLanguage) ? pageLanguage : languages[0]) : detected;
   const copy = replies[language];
-  if (credentialRequest.test(text)) {
+  const normalized = text.normalize("NFKC");
+  if (credentialRequest.test(normalized) || japaneseCredentialQuestion.test(normalized)) {
     const answer = identity.privateProjectName
       ? copy.credential.replace("{project}", () => identity.privateProjectName!).replace("{owner}", () => identity.ownerName)
       : { en: "I can’t share private passwords or access credentials.", zh: "我不能提供私人密码或访问凭据。", ja: "非公開のパスワードやアクセス情報は共有できません。" }[language];

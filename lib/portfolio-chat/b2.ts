@@ -6,6 +6,7 @@ import { languageInstruction, type ResponseLanguage } from "./language";
 import { audienceStatement, hasEnglishEvidenceAnchor, personalRoleLabel } from "./grounding";
 import { defaultPortfolioChatConfig, projectPath, replaceOwnerMentions, sourcePath as pathnameOf, isInternalSource, type PortfolioChatConfig } from "./engine-config";
 import { retrievalMode } from "./embedding-model.mjs";
+import { keywordTerms } from "./keyword-search";
 
 export { b2Schema } from "./answer-schema";
 export { validateB2 } from "./grounding";
@@ -17,6 +18,7 @@ const introductionRequest = /^(?:(?:what (?:is|was)|what['’]s|(?:tell me|learn
 const summarySection = /^(?:overview|summary|introduction|about(?: the project)?|project (?:overview|summary|at a glance)|简介|簡介|概述|介绍|介紹|概要|紹介|はじめに)$/iu;
 const audienceQuestion = /(?:\b(?:target audience|target users?|who (?:is|was) .{0,60} for|who uses)\b|目标用户|目标人群|适合谁|対象ユーザー|対象者|誰のため)/iu;
 const presentationQuestion = /(?:website|web\s?page|landing page|presentation|marketing|网站|网页|介绍页|展示页面|ウェブ|サイト|紹介ページ)/iu;
+const interactionQuestion = /(?:\binteractive experience\b|交互体验|互动体验|互動體驗|インタラクティブな体験)/iu;
 const presentationSection = /(?:landing page|product (?:introduction|presentation) page|website|产品介绍页|产品展示页|紹介ページ|ランディングページ)/iu;
 // Direct participant evidence is deliberately limited to an explicit counted
 // human group taking part in a past study action, not audience or staff counts.
@@ -49,8 +51,9 @@ function hasDirectStudyParticipants(source:string):boolean {
 export function isExplicitParticipantComparison(query:string,projects:string[],corpus:PortfolioCorpus,config:PortfolioChatConfig=defaultPortfolioChatConfig):boolean {
   return projects.length === 2 && /^compare\s+(?:the\s+)?and\s+(?:the\s+)?(?:(?:research|study)\s+)?participants[?.!]*$/iu.test(removeProjectLabels(query,projects,corpus,config));
 }
-const roleQuestion = /(?:\b(?:role|responsibilit(?:y|ies)|contribut(?:e|ed|ion|ions))\b|\bwhat did (?:portfolioowner|he|you) do\b|职责|责任|负责|贡献|担当|役割|貢献|何を(?:担当|した))/iu;
+const roleQuestion = /(?:\b(?:role|responsibilit(?:y|ies)|contribut(?:e|ed|ion|ions))\b|\bwhat did (?:portfolioowner|he|you) do\b|\bwhat did (?:\p{L}[\p{L}'’-]*\s+){1,5}personally\s+do\b|职责|责任|负责|贡献|担当|役割|貢献|何を(?:担当|した))/iu;
 const researchQuestion = /(?:\b(?:research|study|studies|interview(?:ed|s|ing)?|participants?|findings?|insights?|survey|usability test|research method)\b|研究|调研|調研|访谈|訪談|采访|インタビュー|参加者|調査|調査方法|研究方法|研究結果|发现|發現|结果|結果)/iu;
+const interviewMention = /(?:\binterview(?:ed|s|ing)?\b|访谈|訪談|采访|採訪|インタビュー)/iu;
 const personalOverviewQuestion = /(?:\bwho\s+(?:is|was)\s+portfolioowner\b|\blearn\s+(?:more\s+)?about\s+portfolioowner\b|\btell\s+me(?:\s+more)?\s+about\s+(?:portfolioowner|him)\b|\bwhat\s+(?:kind|type)\s+of\s+(?:product\s+)?designer\s+is\s+portfolioowner\b|\bhow\s+(?:does|do)\s+(?:portfolioowner|he)\s+(?:approach|think about)\s+(?:product\s+)?design\b|\bportfolioowner(?:'s)?\s+(?:background|profile|design(?:er)?(?:\s+approach|\s+philosophy)?)\b|\btell\s+me(?:\s+more)?\s+about\s+portfolioowner(?:'s)?\s+(?:design|background|work)\b|(?:告诉我|介绍|说说|了解)[^?？]{0,20}关于\s*portfolioowner|portfolioowner\s*(?:是怎样|是什么样|是谁|的背景|的设计理念|的设计方式)|portfolioowner\s*について(?:教えて|知りたい|紹介|説明|もっと)?|portfolioowner\s*はどんな(?:デザイナー|人)|portfolioowner\s*の(?:プロフィール|背景|デザインへの考え|デザイン哲学)|デザインに対するportfolioownerの考え)/iu;
 const ownerIdentityQuestion = /(?:\bwho\s+owns\s+this\s+portfolio\b|\bwhat(?:['’]s|\s+is)\s+(?:(?:his|her|their|portfolioowner(?:['’]s))\s+name|the\s+name\s+of\s+portfolioowner)\b|(?:作品集主人|作者|站[长長]|portfolioowner)\s*(?:是谁|是誰|的(?:名字|姓名))|(?:ポートフォリオの作成者|portfolioowner)(?:は誰|の名前))/iu;
 const representativeProjectQuestion = /(?:\bwhich\s+projects?\b[^?]{0,80}\b(?:demonstrat|show|reflect)[^?]{0,40}\b(?:design|approach|work)\b|\bwhich\s+project\b[^?]{0,80}\b(?:best\s+)?(?:demonstrat|show|reflect)\b|(?:哪些|哪个|哪個|どの|どんな)[^?？]{0,40}(?:项目|作品|プロジェクト)[^?？]{0,50}(?:体现|展现|示す|表す|设计|設計))/iu;
@@ -155,11 +158,15 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
     /(?:介绍|介紹|了解)(?:一下)?\s*portfolioowner\s*[?？。！!]*$|portfolioowner\s*について(?:教えて|知りたい|紹介|説明)/iu.test(ownerQuery));
   const referencedProject = !explicit.length && !resolved.ambiguous && resolved.projects.length > 0;
   const pageProject = selectedChunk?.projectId ?? page?.projectId;
-  const sourceTopic = !listRequested && !personal && !selectedChunks ? resolved.sourcePage : undefined;
+  const namedSource = !listRequested && !personal && !selectedChunks ? resolved.sourcePage : undefined;
+  const sourceTopic = namedSource?.kind === "blog"
+    ? corpus.pages.find(p => p.kind === "blog" && p.language === responseLanguage &&
+        pathnameOf(p.url) === pathnameOf(namedSource.url)) ?? namedSource
+    : namedSource;
   let projects = listRequested || personal || sourceTopic ? [] : resolved.projects.length ? resolved.projects : pageProject ? [pageProject] : [];
   if (comparison && projects.length === 1 && explicit.length === 1 && page?.projectId && page.projectId !== explicit[0]) projects = [page.projectId, explicit[0]];
   const keywordMode = (config.retrievalMode ?? retrievalMode()) === "keyword";
-  const topicQuery = sourceTopic ? removePageLabel(query, sourceTopic.title) : query;
+  const topicQuery = namedSource ? removePageLabel(query, namedSource.title, namedSource.kind === "blog") : query;
   const introduction = Boolean(projects.length === 1 || sourceTopic) && introductionRequest.test(
     removeProjectLabels(topicQuery, projects, corpus, config).replace(/[\p{P}\s]+$/u, "").trim());
   const intent: B2Intent = listRequested ? "PROJECT_LIST"
@@ -167,7 +174,7 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
     : personal ? "PERSONAL_OVERVIEW"
     : (roleQuestion.test(ownerQuery) || /\bresponsible for\b/iu.test(ownerQuery)) && projects.length ? "PROJECT_ROLE"
     : (researchQuestion.test(query) || referencedProject && /validat|验证|検証/iu.test(query)) && projects.length ? "PROJECT_RESEARCH"
-    : (keywordMode ? introduction : explicit.length && overviewQuestion.test(query)) ? "PROJECT_OVERVIEW"
+    : (keywordMode ? introduction : explicit.length && overviewQuestion.test(query) && !interactionQuestion.test(query)) ? "PROJECT_OVERVIEW"
     : "OTHER";
   const allowProjectEvidence = personal && representativeProjectQuestion.test(query);
   // A page can supply a missing subject, but cannot resolve a conversation
@@ -247,6 +254,14 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
   const retrievalDuration = timing ? performance.now() - retrievalStarted : 0;
   timing?.("retrieval", retrievalDuration);
   const ranked = retrieval.qualifiedMatches.filter(chunk => eligibleSet.has(chunk));
+  if (sourceTopic?.kind === "blog" && !introduction && !selectedChunks && ranked[0]?.sectionId === null) {
+    const terms = new Set(keywordTerms(topicQuery, responseLanguage));
+    const overlap = (chunk: PortfolioChunk) => new Set(keywordTerms(
+      chunk.content.slice(chunk.content.indexOf("\n") + 1), chunk.language).filter(term => terms.has(term))).size;
+    const overviewCoverage = overlap(ranked[0]);
+    const section = ranked.find(chunk => chunk.sectionId && overlap(chunk) >= Math.max(2, overviewCoverage + 1));
+    if (section) ranked.unshift(...ranked.splice(ranked.indexOf(section), 1));
+  }
   const supplements = new Map<string, string>();
   const seen = new Set<string>();
   const seenText = new Set<string>();
@@ -377,11 +392,14 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
   } else if (intent === "PROJECT_RESEARCH") {
     const genericValidationQuestion = validationFollowUp.test(query.trim());
     const subject = /\b(?:find|learn|discover|research|survey|study|interviews?)\s+(?:about|on|into|regarding)\s+(.+?)[?!.]*$/iu.exec(query)?.[1] ?? resolved.topic;
+    const asksAboutInterviews = interviewMention.test(query);
     for (const id of projects) {
       const matches = ranked.filter(chunk => chunk.projectId === id &&
+        (!asksAboutInterviews || interviewMention.test(chunk.content)) &&
         (!subject || language !== "en" || chunk.language !== "en" || hasEnglishEvidenceAnchor(subject, [chunk.content])));
 
-      for (const chunk of matches) add(chunk);
+      for (const chunk of matches.filter(chunk => chunk.language === language)) add(chunk);
+      for (const chunk of matches.filter(chunk => chunk.language !== language)) add(chunk);
       if (genericValidationQuestion && referencedProject && !matches.length) {
         const corroboration = eligible.find(chunk => chunk.projectId === id &&
           chunk.language === language && researchQuestion.test(chunk.content) &&
