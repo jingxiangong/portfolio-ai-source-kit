@@ -23,7 +23,7 @@ In the portfolio repository, go to **Settings → Secrets and variables → Acti
 | Variable, optional | `PORTFOLIO_RETRIEVAL_MODE` | `keyword` by default, or `hybrid` |
 | Variable, optional | `PORTFOLIO_AI_TIMING` | Set to `1` to log timing, answer mode, and fallback reasons during testing |
 | Variable, optional | `PORTFOLIO_SOURCE_PATHS` or `PORTFOLIO_SOURCE_EXCLUDE_PATHS` | An exact source list, or exclusions for automatic discovery. See [source selection](integration.md#knowledge-sources). |
-| Variable, optional | `PORTFOLIO_AI_SOURCE_REVISION` | Full 40-character commit SHA from the canonical Source Kit. Leave blank to use the `v1.2.3` workflow's tested source revision, `72e53f6259298212af0622d9aa0e422ed640e5ad`. Upgrade deliberately by testing a new SHA before changing the live installation. |
+| Variable, optional | `PORTFOLIO_AI_SOURCE_REVISION` | Full 40-character commit SHA from the canonical Source Kit. Leave blank to use the `v1.2.4` workflow's tested source revision, `9b80142b43c4f2b2af64380aae33e68c16ebe701`. Upgrade deliberately by testing a new SHA before changing the live installation. |
 
 The workflow deploys an archive of the pinned Kit source. For layouts that require a custom source manifest in the assistant checkout, see the [manual source configuration](integration.md#knowledge-sources).
 
