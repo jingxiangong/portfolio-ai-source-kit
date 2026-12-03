@@ -6,7 +6,7 @@ import type { ChatMessage } from "./core";
 import { defaultPortfolioChatConfig } from "./engine-config";
 import { embeddingProvider, embedPassageVectors, publishedPassageVectors, type EmbeddingProvider } from "./embeddings";
 import { retrievalMode } from "./embedding-model.mjs";
-import { rankKeywordMatches } from "./keyword-search";
+import { keywordTerms, rankKeywordMatches } from "./keyword-search";
 
 import type { PortfolioChatConfig } from "./engine-config";
 export const comparisonQuestion = /compare|different|difference|相比|比较|对比|對比|区别|差异|差異|不同|比較|比べ|違い/iu;
@@ -56,8 +56,26 @@ export function isSubstantivePassage(chunk: PortfolioChunk): boolean {
 export function sourceMatchesSpecificIntent(query: string, source: string): boolean {
   const normalized = query.normalize("NFKC");
   const body = source.normalize("NFKC");
-  return specificFactChecks.every(([intent, evidence]) => !intent.test(normalized) || evidence.test(body));
+  if (!specificFactChecks.every(([intent, evidence]) => !intent.test(normalized) || evidence.test(body))) return false;
+  const target = adoptionTargets.map(pattern => pattern.exec(normalized)?.[1]).find(Boolean);
+  if (!target) return true;
+  const passage = body.slice(body.indexOf("\n") + 1);
+  const targetTerms = keywordTerms(target);
+  return targetTerms.length > 0 && passage.split(/\n+|(?<=[.!?。！？])\s*/u).some(sentence => {
+    if (!adoptionEvidence.test(sentence)) return false;
+    const terms = new Set(keywordTerms(sentence));
+    return targetTerms.every(term => terms.has(term));
+  });
 }
+
+// A question about a particular adopter or place needs a passage that
+// mentions both that target and an adoption event, rather than a similar use.
+const adoptionTargets = [
+  /\b(?:adopted|deployed|rolled out|put into (?:operation|service))\s+(?:by|at|in|across)\s+([^?!;\n]+?)[?.!\s]*$/iu,
+  /(?:被|由)\s*([^？?。\n]{2,65}?)\s*(?:采用|採用|部署|落地)/u,
+  /(?:は|が)\s*([^？?。\n]{2,65}?)\s*(?:によって|で|に)\s*(?:採用|導入|配備|運用)(?:され|した|して)/u,
+];
+const adoptionEvidence = /\b(?:adopt(?:ed|ion)|deploy(?:ed|ment)|rolled out|put into (?:operation|service))\b|採用|采用|導入|配備|运用|運用|部署|落地/iu;
 
 const specificFactChecks: Array<[RegExp, RegExp]> = [
     [/(?:\bhow much\b.{0,90}\b(?:costs?|charg(?:e[ds]?|ing)|pay|paid|budget|price|salary|spend|spent|subscription)\b|\bwhat (?:is|was) (?:the |its )?(?:total )?(?:price|cost|budget|salary)\b|(?:预算|預算|月费|月費|工资|薪水).{0,18}(?:多少|几)|多少钱|多少錢|多少(?:美元|加元)|いくら)/iu,
@@ -142,13 +160,21 @@ function isContextualFollowUp(query: string) {
   return reference.test(query) || subjectlessTopic.test(query.trim()) || pluralProjectReference(query) || ellipticalFollowUp.test(query.trim()) || validationFollowUp.test(query.trim()) || /\b(?:how (?:did|was|were) (?:the team|they|he|she|that)|why (?:did|was|were) (?:they|he|she|that)|(?:validate|test|design|choose) that|what about|tell me more|what (?:were|are) the (?:findings|results)|what did the (?:team|researchers) (?:find|learn))\b|为什么(?:这么做|这样做)|それはなぜ|(?:团队|他们).{0,10}(?:如何验证|如何测试)|どうやって(?:検証|テスト)/iu.test(query);
 }
 
-function matchPublishedPage(text: string, corpus: PortfolioCorpus) {
+function pageLabels(title: string, includeShortTitle: boolean) {
+  const fullTitle = title.normalize("NFKC");
+  const shortTitle = fullTitle.split(/[:：]/u, 1)[0].trim();
+  return includeShortTitle && shortTitle !== fullTitle && shortTitle.length >= 6
+    ? [fullTitle, shortTitle] : [fullTitle];
+}
+
+function matchPublishedPage(text: string, corpus: PortfolioCorpus, keyword: boolean) {
   const query = text.normalize("NFKC");
-  const matches = corpus.pages.filter(page => !page.projectId && page.url !== "/" &&
-    page.title.length >= 3 && labelPattern(page.title.normalize("NFKC")).test(query) &&
+  const matches = corpus.pages.filter(page => !page.projectId && page.url.split("?")[0] !== "/" &&
+    (keyword || page.kind === "blog") &&
+    page.title.length >= 3 && pageLabels(page.title, page.kind === "blog").some(label => labelPattern(label).test(query)) &&
     corpus.chunks.some(chunk => chunk.sourceUrl.split("#")[0] === page.url &&
       chunk.accessLevel === "public" && chunk.buildVersion === corpus.contentHash));
-  if (matches.length === 1) return matches[0];
+  if (new Set(matches.map(page => page.url.split("?")[0])).size === 1) return matches[0];
 }
 
 // Only an explicit plural reference may carry all subjects of an earlier
@@ -237,7 +263,7 @@ export function resolveContext(messages: ChatMessage[], corpus: PortfolioCorpus,
   const latest = matchProjectNames(query, corpus, config);
   const explicit = latest.ids;
   const keyword = (config.retrievalMode ?? retrievalMode()) === "keyword";
-  const explicitPage = !explicit.length && keyword ? matchPublishedPage(query, corpus) : undefined;
+  const explicitPage = !explicit.length ? matchPublishedPage(query, corpus, keyword) : undefined;
   const precedingAssistant = messages.at(-2), precedingUser = messages.at(-3);
   const topicClarificationReply = precedingAssistant?.role === "assistant" &&
     Object.values(comparisonTopicClarification).some(text => text === precedingAssistant.content.trim()) &&
@@ -245,12 +271,12 @@ export function resolveContext(messages: ChatMessage[], corpus: PortfolioCorpus,
   const contextual = isContextualFollowUp(query) || topicClarificationReply;
   const history = contextual && !contextReset.test(query) ? messages.slice(0, -1).reverse() : [];
   const reset = history.findIndex(message => message.role === "user" && contextReset.test(message.content) &&
-    !matchProjectNames(message.content, corpus, config).ids.length && !(keyword && matchPublishedPage(message.content, corpus)));
+    !matchProjectNames(message.content, corpus, config).ids.length && !matchPublishedPage(message.content, corpus, keyword));
   if (reset >= 0) history.splice(Math.max(0, reset - 1));
   const priorQuestions = history.filter(message => message.role === "user");
   const previousProject = priorQuestions.map(message => {
     const match = matchProjectNames(message.content, corpus, config);
-    const sourcePage = !match.ids.length && keyword ? matchPublishedPage(message.content, corpus) : undefined;
+    const sourcePage = !match.ids.length ? matchPublishedPage(message.content, corpus, keyword) : undefined;
     return { message, match, sourcePage };
   }).find(item => item.match.ids.length > 0 || item.sourcePage);
   const priorQuestion = previousProject?.message;
@@ -310,8 +336,9 @@ export function removeProjectLabels(query: string, projects: readonly string[], 
   return terms.replace(/\s+/gu, " ").trim();
 }
 
-export function removePageLabel(query: string, title: string) {
-  return query.normalize("NFKC").replace(labelPattern(title.normalize("NFKC")), " ").replace(/\s+/gu, " ").trim();
+export function removePageLabel(query: string, title: string, includeShortTitle = false) {
+  return pageLabels(title, includeShortTitle).reduce((text, label) => text.replace(labelPattern(label), " "), query.normalize("NFKC"))
+    .replace(/\s+/gu, " ").trim();
 }
 
 function searchTerms(query: string, projects: string[], corpus: PortfolioCorpus, config: PortfolioChatConfig): string {
