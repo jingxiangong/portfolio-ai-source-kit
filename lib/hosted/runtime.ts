@@ -6,7 +6,7 @@ import { parsePortfolioCorpus } from "../knowledge/corpus";
 import { hostedPathExcluded, hostedPortfolioOrigin, hostedSourceSelection } from "../knowledge/hosted-origin";
 import { b2PublicCorpus } from "../portfolio-chat/b2";
 import { retrievalMode } from "../portfolio-chat/embedding-model.mjs";
-import { defaultPortfolioChatConfig } from "../portfolio-chat/engine-config";
+import { defaultPortfolioChatConfig, sourcePath } from "../portfolio-chat/engine-config";
 import { createModelReply } from "../portfolio-chat/source-reply";
 import { productionServicesAllowed } from "../portfolio-chat/runtime-policy";
 
@@ -29,7 +29,20 @@ async function loadHostedAssistant() {
   }
 
   const retrieval = retrievalMode(process.env, "keyword");
-  const config = { ...defaultPortfolioChatConfig, retrievalMode: retrieval };
+  const ownerName = process.env.PORTFOLIO_HOSTED_OWNER_NAME?.trim();
+  const profilePath = process.env.PORTFOLIO_HOSTED_PROFILE_PATH?.trim();
+  if (ownerName && (ownerName.length > 120 || /[\p{Cc}]/u.test(ownerName))) {
+    throw new Error("Set PORTFOLIO_HOSTED_OWNER_NAME to the publicly displayed name");
+  }
+  if (profilePath && !corpus.pages.some(page => page.kind === "page" && !page.projectId && sourcePath(page.url) === profilePath)) {
+    throw new Error("Set PORTFOLIO_HOSTED_PROFILE_PATH to an approved public profile path");
+  }
+  const config = {
+    ...defaultPortfolioChatConfig,
+    ...(ownerName ? { ownerName } : {}),
+    ...(profilePath ? { profilePath } : {}),
+    retrievalMode: retrieval,
+  };
   const modelRequested = process.env.PORTFOLIO_HOSTED_MODEL === "1";
   let model;
   if (modelRequested && productionServicesAllowed(process.env)) {

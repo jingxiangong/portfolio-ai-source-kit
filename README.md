@@ -20,6 +20,8 @@ Use a public HTTPS portfolio that allows custom scripts and embedded frames. Thi
 
 If your portfolio lives in a subdirectory, such as `https://example.com/portfolio`, set the origin to `https://example.com` and configure `PORTFOLIO_SOURCE_PATHS` with the exact public pages you want indexed, such as `/portfolio,/portfolio/work`. Set both values on the assistant project before building so discovery stays within the approved pages. [Source selection settings](docs/integration.md#knowledge-sources)
 
+For questions about the portfolio owner, optionally set `PORTFOLIO_HOSTED_OWNER_NAME` to the name shown publicly and `PORTFOLIO_HOSTED_PROFILE_PATH` to an approved biography path, such as `/about`. Include the published language versions in your source selection.
+
 ### Install into Next.js
 
 For the React panel and server routes in a Next.js App Router portfolio, run the native Registry installer from your app's root. This command uses the `v1.2.4` release tag. To upgrade, use the verified ref for the release you choose. [Release verification](https://github.com/vincentlow02/portfolio-ai-source-kit/actions/workflows/verify.yml?query=branch%3Arelease-v1.2.4)

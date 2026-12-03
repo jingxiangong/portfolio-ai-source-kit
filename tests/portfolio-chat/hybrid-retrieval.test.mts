@@ -60,6 +60,27 @@ test("Hybrid resolves an article by its short title and keeps evidence on that a
   const pack = await buildB2Pack(fixture, messages, null, "en", undefined, undefined, config);
   assert.equal(pack.entries[0]?.chunk.sourceUrl, "/journal/sky#eyes");
   assert.ok(pack.entries.every(entry => entry.chunk.sourceUrl.startsWith("/journal/sky#")));
+  const page = parsePageContext({ pathname: "/journal/sky", lang: "en" }, fixture);
+  const scoped = await buildB2Pack(fixture, question("What does this article say about seeing faint stars?"), page,
+    "en", undefined, undefined, config);
+  assert.equal(scoped.entries[0]?.chunk.sourceUrl, "/journal/sky#eyes");
+});
+
+test("Hosted evidence can prioritize a localized public biography and a rendered individual role", async () => {
+  const fixture = await buildKnowledgeCorpus([
+    { access: "public", format: "rendered", page: { url: "/profile?lang=ja", title: "Morgan Reed", language: "ja", kind: "page" },
+      sections: [{ title: "Morgan Reed", anchor: "bio", text: "モーガン・リードは、地域の文化施設向けのプロダクトデザイナーです。" }] },
+    { access: "public", format: "rendered", page: { url: "/work/lantern", title: "Lantern", language: "en", kind: "case-study", projectId: "lantern" },
+      sections: [{ title: "Overview", anchor: "overview", text: "Lantern guides museum visitors. Team Three people My role Interaction design and frontend development Stage Prototype" }] },
+  ], "identity-fixture", async () => {});
+  const config = { ownerName: "Morgan Reed", profilePath: "/profile", retrievalMode: "hybrid" as const };
+  const profile = await excerptReply(fixture, question("Morgan Reed は誰ですか？"), "ja", undefined, undefined, undefined, config);
+  assert.equal(profile.sources[0]?.url, "/profile?lang=ja#bio");
+  const page = parsePageContext({ pathname: "/work/lantern", lang: "en" }, fixture);
+  const contribution = await excerptReply(fixture, question("What did Morgan personally do in that project?"), "en",
+    undefined, page ?? undefined, undefined, config);
+  assert.equal(contribution.sources[0]?.url, "/work/lantern#overview");
+  assert.match(contribution.answer, /Interaction design and frontend development/u);
 });
 
 test("published embeddings only require a query vector for a matching snapshot and provider", async () => {

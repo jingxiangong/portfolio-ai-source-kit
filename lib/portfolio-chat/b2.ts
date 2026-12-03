@@ -54,8 +54,10 @@ export function isExplicitParticipantComparison(query:string,projects:string[],c
 const roleQuestion = /(?:\b(?:role|responsibilit(?:y|ies)|contribut(?:e|ed|ion|ions))\b|\bwhat did (?:portfolioowner|he|you) do\b|\bwhat did (?:\p{L}[\p{L}'’-]*\s+){1,5}personally\s+do\b|职责|责任|负责|贡献|担当|役割|貢献|何を(?:担当|した))/iu;
 const researchQuestion = /(?:\b(?:research|study|studies|interview(?:ed|s|ing)?|participants?|findings?|insights?|survey|usability test|research method)\b|研究|调研|調研|访谈|訪談|采访|インタビュー|参加者|調査|調査方法|研究方法|研究結果|发现|發現|结果|結果)/iu;
 const interviewMention = /(?:\binterview(?:ed|s|ing)?\b|访谈|訪談|采访|採訪|インタビュー)/iu;
+const articleQuestion = /(?:\b(?:article|blog post|wrote|written|published)\b|文章|博文|の記事|公開した|書いた)/iu;
+const renderedRoleLabel = /\bMy (?:[Rr]ole|[Cc]ontributions?|[Rr]esponsibilities)\s+(?=[\p{Lu}\p{N}])/u;
 const personalOverviewQuestion = /(?:\bwho\s+(?:is|was)\s+portfolioowner\b|\blearn\s+(?:more\s+)?about\s+portfolioowner\b|\btell\s+me(?:\s+more)?\s+about\s+(?:portfolioowner|him)\b|\bwhat\s+(?:kind|type)\s+of\s+(?:product\s+)?designer\s+is\s+portfolioowner\b|\bhow\s+(?:does|do)\s+(?:portfolioowner|he)\s+(?:approach|think about)\s+(?:product\s+)?design\b|\bportfolioowner(?:'s)?\s+(?:background|profile|design(?:er)?(?:\s+approach|\s+philosophy)?)\b|\btell\s+me(?:\s+more)?\s+about\s+portfolioowner(?:'s)?\s+(?:design|background|work)\b|(?:告诉我|介绍|说说|了解)[^?？]{0,20}关于\s*portfolioowner|portfolioowner\s*(?:是怎样|是什么样|是谁|的背景|的设计理念|的设计方式)|portfolioowner\s*について(?:教えて|知りたい|紹介|説明|もっと)?|portfolioowner\s*はどんな(?:デザイナー|人)|portfolioowner\s*の(?:プロフィール|背景|デザインへの考え|デザイン哲学)|デザインに対するportfolioownerの考え)/iu;
-const ownerIdentityQuestion = /(?:\bwho\s+owns\s+this\s+portfolio\b|\bwhat(?:['’]s|\s+is)\s+(?:(?:his|her|their|portfolioowner(?:['’]s))\s+name|the\s+name\s+of\s+portfolioowner)\b|(?:作品集主人|作者|站[长長]|portfolioowner)\s*(?:是谁|是誰|的(?:名字|姓名))|(?:ポートフォリオの作成者|portfolioowner)(?:は誰|の名前))/iu;
+const ownerIdentityQuestion = /(?:\bwho\s+owns\s+this\s+portfolio\b|\bwhat(?:['’]s|\s+is)\s+(?:(?:his|her|their|portfolioowner(?:['’]s))\s+name|the\s+name\s+of\s+portfolioowner)\b|(?:作品集主人|作者|站[长長]|portfolioowner)\s*(?:是谁|是誰|的(?:名字|姓名))|(?:ポートフォリオの作成者|portfolioowner)\s*(?:は誰|の名前))/iu;
 const representativeProjectQuestion = /(?:\bwhich\s+projects?\b[^?]{0,80}\b(?:demonstrat|show|reflect)[^?]{0,40}\b(?:design|approach|work)\b|\bwhich\s+project\b[^?]{0,80}\b(?:best\s+)?(?:demonstrat|show|reflect)\b|(?:哪些|哪个|哪個|どの|どんな)[^?？]{0,40}(?:项目|作品|プロジェクト)[^?？]{0,50}(?:体现|展现|示す|表す|设计|設計))/iu;
 const fullProjectList = /(?:\b(?:list|enumerate|show|name|all|every)\b[^?]{0,100}\b(?:projects?|portfolio)\b|\bwhat\s+are\s+(?:his|portfolioowner(?:'s|’s))\s+projects?\b|\b(?:what|which)\s+projects?\s+(?:(?:has|have|did)\b[^?]{0,60}\b(?:worked|created|designed|built|made)\b|(?:are|appear)\b[^?]{0,60}\b(?:portfolio|listed|featured)\b)|(?:所有|全部|哪些|列出|列举|一覧|すべて|全て|どんな|どの)[^?？]{0,50}(?:项目|專案|作品|プロジェクト)|(?:项目|專案|作品|プロジェクト)[^?？]{0,30}(?:有哪些|有哪|一覧|すべて|全て))/iu;
 
@@ -158,7 +160,16 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
     /(?:介绍|介紹|了解)(?:一下)?\s*portfolioowner\s*[?？。！!]*$|portfolioowner\s*について(?:教えて|知りたい|紹介|説明)/iu.test(ownerQuery));
   const referencedProject = !explicit.length && !resolved.ambiguous && resolved.projects.length > 0;
   const pageProject = selectedChunk?.projectId ?? page?.projectId;
-  const namedSource = !listRequested && !personal && !selectedChunks ? resolved.sourcePage : undefined;
+  const currentArticle = page && corpus.pages.find(p => p.kind === "blog" && pathnameOf(p.url) === page.path &&
+    (!page.lang || p.language === page.lang));
+  const articleTitleTerms = currentArticle && new Set(keywordTerms(currentArticle.title, currentArticle.language));
+  const followsCurrentArticle = currentArticle && !resolved.ambiguousEntity &&
+    (resolved.projects.length === 0 || resolved.projects.length === 1 && resolved.projects[0] === currentArticle.projectId) &&
+    (articleQuestion.test(query) || !resolved.projects.length &&
+      new Set(keywordTerms(query, currentArticle.language).filter(term => articleTitleTerms?.has(term))).size >= 2);
+  const namedSource = !listRequested && !personal && !selectedChunks
+    ? resolved.sourcePage ?? (followsCurrentArticle ? currentArticle : undefined)
+    : undefined;
   const sourceTopic = namedSource?.kind === "blog"
     ? corpus.pages.find(p => p.kind === "blog" && p.language === responseLanguage &&
         pathnameOf(p.url) === pathnameOf(namedSource.url)) ?? namedSource
@@ -179,7 +190,8 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
   const allowProjectEvidence = personal && representativeProjectQuestion.test(query);
   // A page can supply a missing subject, but cannot resolve a conversation
   // that explicitly referred to several projects.
-  const ambiguous = !selectedChunk && resolved.ambiguous && (resolved.ambiguousEntity || resolved.multiplePriorProjects || !page?.projectId);
+  const ambiguous = !selectedChunk && !sourceTopic && resolved.ambiguous &&
+    (resolved.ambiguousEntity || resolved.multiplePriorProjects || !page?.projectId);
   const comparisonTopic = resolved.carryComparison ? comparisonTopicMatcher(query) : undefined;
   const genericParticipantComparison = !selectedChunk && intent === "COMPARISON" && projects.length === 2 && explicit.length === 2 &&
     isExplicitParticipantComparison(query,explicit,corpus,config);
@@ -377,7 +389,8 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
     }
   } else if (intent === "PROJECT_ROLE") {
     for (const id of projects) {
-      const candidates = eligible.filter(c => c.projectId === id && personalRoleLabel.test(c.content) &&
+      const candidates = eligible.filter(c => c.projectId === id &&
+        (personalRoleLabel.test(c.content) || (c.language === "en" && renderedRoleLabel.test(c.content))) &&
         corpus.caseStudies.some(p => p.projectId === id && pathnameOf(p.url) === pathnameOf(c.sourceUrl)));
       const role = candidates.find(c => c.language === language) ?? candidates[0];
       if (role) add(role, "explicit-personal-role");
