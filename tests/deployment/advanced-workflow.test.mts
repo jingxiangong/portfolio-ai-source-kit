@@ -11,7 +11,7 @@ const bash = process.env.PORTFOLIO_TEST_BASH ?? (process.platform === "win32"
   ? join(process.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "bash.exe") : "bash");
 const system = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
   !/^(?:PORTFOLIO_|QWEN_|SUPABASE_|OPENAI_|AI_GATEWAY_|VERCEL(?:_|$)|BASH_ENV$|ENV$|NODE_OPTIONS$|GITHUB_)/iu.test(name)));
-const pin = "23a8ef3d8c5907c25d6780f322c6248be9eb83ea";
+const pin = "6d941eac2537c98af99b746cb19597b54be31f0c";
 const origin = "https://portfolio.fixture.example/";
 const candidate = "https://portfolio-ai-candidate.vercel.app";
 const deployToken = "vercel-fixture-token";
