@@ -156,7 +156,7 @@ curl --silent --fail --max-time 20 --output /dev/null --request POST -- "$PORTFO
 
 ## Hosting limits and retrieval
 
-On Hosted, keyword is the default. It uses local keyword search with cited excerpts and skips embedding model downloads and inference. Set `PORTFOLIO_RETRIEVAL_MODE=hybrid` when you need stronger paraphrase or cross-language matching. The hybrid build downloads about 135 MB of local embedding model files and stores passage vectors in the private snapshot. Normal requests encode only the question. On a Linux CPU host with a custom install command, set `ONNXRUNTIME_NODE_INSTALL=skip` before installing dependencies. The included Vercel install command already sets this. [Retrieval architecture](architecture.md#retrieval-modes)
+On Hosted, Standard Search (Keyword Search) is the default. It uses local keyword search with cited excerpts and skips embedding model downloads and inference. Set `PORTFOLIO_RETRIEVAL_MODE=hybrid` to enable Enhanced Search (Hybrid Search) for stronger paraphrase or cross-language matching. The Enhanced Search build downloads about 135 MB of local embedding model files and stores passage vectors in the private snapshot. Normal requests encode only the question. On a Linux CPU host with a custom install command, set `ONNXRUNTIME_NODE_INSTALL=skip` before installing dependencies. The included Vercel install command already sets this. [Retrieval architecture](architecture.md#retrieval-modes)
 
 For a large portfolio, use an exact path list or manifest to focus on key pages. `/setup` shows the number of pages, passages, and snapshot size. Check these alongside build time and cold-start latency before expanding further. Both retrieval modes use a private file snapshot and an in-process index. The optional Supabase setup is for model quota or question records.
 
@@ -168,7 +168,7 @@ For a source ZIP, commit the extracted release to a repository under your person
 
 For optional generation, separate the capture build from model and quota credentials using the production runtime deployment workflow. [Vercel Hobby model deployment](security.md#vercel-hobby-model-deployment)
 
-Track Function CPU time, provisioned memory, and invocations in Vercel Usage. Review the plan's current limits before adding many pages or switching to Hybrid. The Hosted integration test prints an estimate based on the local Next.js trace. For the deployed bundle, set `VERCEL_ANALYZE_BUILD_OUTPUT=1` on a test build to see its size and largest files. [Function usage](https://vercel.com/docs/functions/usage-and-pricing) · [Function bundle limits](https://vercel.com/docs/functions/limitations#bundle-size-limits)
+Track Function CPU time, provisioned memory, and invocations in Vercel Usage. Review the plan's current limits before adding many pages or switching to Enhanced Search. The Hosted integration test prints an estimate based on the local Next.js trace. For the deployed bundle, set `VERCEL_ANALYZE_BUILD_OUTPUT=1` on a test build to see its size and largest files. [Function usage](https://vercel.com/docs/functions/usage-and-pricing) · [Function bundle limits](https://vercel.com/docs/functions/limitations#bundle-size-limits)
 
 For automatic knowledge refreshes, trigger a build after an approved page changes. Review the plan's build concurrency and duration limits. [Vercel build limits](https://vercel.com/docs/limits) · [Automatic knowledge refresh](#automatic-knowledge-refresh)
 

@@ -20,7 +20,7 @@ In the portfolio repository, go to **Settings → Secrets and variables → Acti
 | Variable | `ASSISTANT_VERCEL_PROJECT_ID` | Project ID of the separate Vercel **assistant** project |
 | Variable | `PORTFOLIO_SITE_ORIGIN` | Exact public HTTPS portfolio origin, such as `https://portfolio.example.com` |
 | Secret | `VERCEL_TOKEN` | Vercel access token with deployment access to the assistant project |
-| Variable, optional | `PORTFOLIO_RETRIEVAL_MODE` | `keyword` by default, or `hybrid` |
+| Variable, optional | `PORTFOLIO_RETRIEVAL_MODE` | `keyword` selects Standard Search (Keyword Search), the default. `hybrid` selects Enhanced Search (Hybrid Search). |
 | Variable, optional | `PORTFOLIO_AI_TIMING` | Set to `1` to log timing, answer mode, and fallback reasons during testing |
 | Variable, optional | `PORTFOLIO_SOURCE_PATHS` or `PORTFOLIO_SOURCE_EXCLUDE_PATHS` | An exact source list, or exclusions for automatic discovery. See [source selection](integration.md#knowledge-sources). |
 | Variable, optional | `PORTFOLIO_AI_SOURCE_REVISION` | Full 40-character commit SHA from the canonical Source Kit. Leave blank to use the `v1.2.7` workflow's tested source revision, `23a8ef3d8c5907c25d6780f322c6248be9eb83ea`. Upgrade deliberately by testing a new SHA before changing the live installation. |
