@@ -27,7 +27,7 @@ const plainText = (text: string) => text.normalize("NFKC").toLowerCase().replace
 const bodyOf = (chunk: PortfolioChunk) => chunk.content.slice(chunk.content.indexOf("\n") + 1);
 
 export function relatedFollowUpSections(corpus: PortfolioCorpus, sources: ReadonlyArray<{ id?: string; url: string; section: string }>,
-  messages: readonly ChatMessage[], language: ResponseLanguage, config = defaultPortfolioChatConfig) {
+  messages: readonly ChatMessage[], language: ResponseLanguage, config = defaultPortfolioChatConfig, sourcePage?: string) {
   if (!sources.length || sources.some(source => source.id?.startsWith("link:"))) return [];
   const cited = corpus.chunks.filter(chunk => sources.some(source => source.url === chunk.sourceUrl && source.section === chunk.sectionTitle) &&
     chunk.buildVersion === corpus.contentHash && chunk.accessLevel === "public");
@@ -45,7 +45,8 @@ export function relatedFollowUpSections(corpus: PortfolioCorpus, sources: Readon
   const broad = cited.some(chunk => broadHeading.test(chunk.sectionTitle) || chunk.sectionTitle === chunk.pageTitle);
 
   const ordered = corpus.chunks.flatMap(chunk => {
-    if (chunk.language !== language || chunk.projectId !== project || (!project && !pages.has(chunk.sourceUrl.split("#")[0])) ||
+    const page = chunk.sourceUrl.split("#")[0];
+    if (chunk.language !== language || chunk.projectId !== project || (sourcePage && page !== sourcePage) || (!project && !pages.has(page)) ||
         !canSuggestSource(chunk, corpus) || genericHeading.test(chunk.sectionTitle)) return [];
     const label = plainText(chunk.sectionTitle);
     const heading = [...terms(chunk.sectionTitle)];

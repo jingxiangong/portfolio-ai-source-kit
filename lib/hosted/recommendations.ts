@@ -37,6 +37,7 @@ const projectWord = /\b(?:projects?|case studies|case study)\b|项目|專案|作
 const articleWord = /\b(?:blogs?|blog posts?|articles?|writings?|posts?|notes?)\b|博客|博文|文章|笔记|筆記|ブログ|記事/iu;
 const discoveryQuestion = /\b(?:recommend(?:ation|ations|ed)?|which (?:projects?|case stud(?:y|ies)|blogs?|articles?|posts?) (?:should|could|can)|(?:what|where) should i (?:see|look at|explore|start)|featured (?:here|projects?)|(?:projects?|articles?|posts?) (?:are|is) featured|what (?:is|['’]s) worth (?:reading|exploring))\b|推荐|推薦|(?:先|值得|适合|適合)看|从哪(?:个|里)开始|おすすめ|お勧め|まず.{0,25}(?:見る|読む|見れば|読めば)/iu;
 const articleAndProject = /\b(?:projects?\s+and\s+(?:blogs?|articles?|posts?)|(?:blogs?|articles?|posts?)\s+and\s+projects?)\b|项目[和与及、](?:博客|文章)|(?:ブログ|記事)と(?:プロジェクト|作品)|(?:プロジェクト|作品)と(?:ブログ|記事)/iu;
+const asksSeveralProjects = /\bprojects\b|(?:几个|幾個|一些|哪些|多个|多個)(?:公开)?(?:项目|專案)|複数|いくつか/iu;
 
 export type HostedDiscoveryGroup = {
   kind: "projects" | "articles";
@@ -73,7 +74,7 @@ export function hostedDiscoveryReply(corpus: PortfolioCorpus, question: string, 
     }).filter(item => !explicit.length || explicit.includes(item.page.projectId))
       .sort((a, b) => b.score - a.score || a.position - b.position);
     const preferred = ranked[0]?.score ? ranked.filter(item => item.score) : ranked;
-    const items = preferred.slice(0, both || /projects|项目|プロジェクト/iu.test(query) ? 2 : 1).map(({ page, display }) => ({
+    const items = preferred.slice(0, both || asksSeveralProjects.test(query) ? 2 : 1).map(({ page, display }) => ({
       title: page.title, url: page.url, ...(display && {
         cover: display.cover, alt: local(display.alt), summary: local(display.summary), reason: local(display.reason),
       }),
@@ -101,11 +102,9 @@ export function hostedDiscoveryReply(corpus: PortfolioCorpus, question: string, 
     }).slice(0, 2).map(({ page }) => ({ title: page.title, url: page.url }));
     if (items.length) groups.push({ kind: "articles", title: labels.articles, items });
   }
-  const sources = groups[0]?.items.flatMap(item => {
-    const chunk = corpus.chunks.find(passage => passage.sourceUrl.split("#")[0] === item.url);
-    return chunk ? [{ id: chunk.chunkId, url: chunk.sourceUrl, section: chunk.sectionTitle }] : [];
-  }) ?? [];
   const first = groups[0];
+  const primary = corpus.chunks.find(passage => passage.sourceUrl.split("#")[0] === first?.items[0].url);
+  const sources = primary ? [{ id: primary.chunkId, url: primary.sourceUrl, section: primary.sectionTitle }] : [];
   const answer = !first ? labels.empty : first.kind === "projects" ? labels.start(first.items[0].title) : labels.articlesIntro;
   return { answer, sources, recommendationGroups: groups };
 }
