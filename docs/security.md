@@ -41,7 +41,7 @@ Use a Vercel Hobby project for eligible personal, non-commercial use. Start with
      --env PORTFOLIO_AI_OUTPUT_USD_PER_MILLION
    ```
 
-3. Check the deployment's build log for successful public source capture. If the build rejects credentials, review the inherited build settings and env files before retrying. Then open `/setup` on the new production deployment and look for **Configured**. The page checks local runtime configuration without testing quota, key validity or provider health. Limits and excerpt fallback still apply to chat requests. [Verify optional model replies](evaluation.md#verify-optional-model-replies)
+3. Check the deployment's build log for successful public source capture. If the build rejects credentials, review the inherited build settings and env files before retrying. Open `/setup` on the new production deployment to check the model status. If the page links to **AI-Generated Answers** setup, open it to confirm your model. Use a controlled test request to verify quota, key validity, and provider health. [Verify optional model replies](evaluation.md#verify-optional-model-replies)
 
 Open `/setup` on the generated URL to check this production-target deployment before switching domains. Promote the deployment after verification. [Staged production deployment](https://vercel.com/docs/cli/deploy#skip-domain)
 

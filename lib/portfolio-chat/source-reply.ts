@@ -120,7 +120,7 @@ export function createModelReply(corpus: PortfolioCorpus, env: Record<string, st
   if (!provider) throw new Error("Configure a supported model provider before enabling model replies");
   const objectMode = env.QWEN_JSON_MODE?.trim() === "object";
 
-  return async (messages: ChatMessage[], language: ResponseLanguage, quote?: VerifiedQuote,
+  const reply = async (messages: ChatMessage[], language: ResponseLanguage, quote?: VerifiedQuote,
     options: { page?: PageContext; signal?: AbortSignal; reserve?: () => Promise<boolean>; fallbackToExcerpt?: boolean; timing?: RequestTiming } = {}) => {
     const direct = directWidgetReply(corpus, messages, language, quote, options.page, config);
     if (direct) {
@@ -153,6 +153,7 @@ export function createModelReply(corpus: PortfolioCorpus, env: Record<string, st
       return excerpt.sources.length ? { ...excerpt, excerptFallback: true as const } : excerpt;
     }
   };
+  return Object.assign(reply, { modelDetails: { provider: provider.provider, name: provider.modelId } });
 }
 
 export async function excerptReply(corpus: PortfolioCorpus, messages: ChatMessage[], language: ResponseLanguage,

@@ -6,7 +6,7 @@ Start with [Basic Setup](../README.md#basic-setup) and use your existing publish
 
 - If discovery skips a page, open its direct URL in a private browser window. Check that it opens without a login or redirect, shows the relevant text in `<main>`, and is linked on your site or listed in your sitemap. Check `robots.txt`, indexing directives, and your source settings. Use the local discovery report to see why the reader skipped an individual path.
 - If the widget does not open, check that `PORTFOLIO_SITE_ORIGIN` matches the browser address, including any `www` prefix. Verify that the site permits scripts and frames from the assistant origin and that visitors can access the assistant deployment.
-- If an answer is missing or outdated, check `/setup` for the expected path and update time. Publish your site changes first, then redeploy the assistant and verify the same question and citation.
+- If an answer is missing or outdated, check **Your assistant's knowledge** on `/setup` for the expected path and update time. If available, open **Advanced knowledge details** to see the complete source list and saved content size. Publish your site changes first, then redeploy the assistant and verify the same question and citation.
 
 ## Install into an existing host
 

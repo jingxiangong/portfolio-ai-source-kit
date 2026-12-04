@@ -248,11 +248,14 @@ test("Failed deploys and mismatched setup pages never pass the checks preceding 
 
   const bypass = "protection-bypass-fixture";
   const job = fixture(t, { ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET: bypass });
-  const healthy = `Your assistant is ready <a href="${origin.slice(0, -1)}">Portfolio</a>
+  const healthy = `<main data-retrieval="keyword" data-model-status="off">
+    Your assistant is ready to try <a href="${origin.slice(0, -1)}">Portfolio</a></main>`;
+  const legacy = `Your assistant is ready <a href="${origin.slice(0, -1)}">Portfolio</a>
     <dt>Retrieval</dt><dd>Keyword</dd><dt>Model</dt><dd>Off</dd>`;
   assert.notEqual(job.run(smoke, { MOCK_SETUP_FAIL: "1" }).status, 0);
   for (const mismatch of [healthy.replace(origin.slice(0, -1), "https://elsewhere.fixture.example"),
-    healthy.replace("Keyword", "Hybrid"), healthy.replace("Off", "Not configured")]) {
+    healthy.replace('"keyword"', '"hybrid"'), healthy.replace('"off"', '"not-configured"'),
+    healthy.replace('data-model-status="off"', "") + legacy]) {
     const checked = job.run(smoke, { MOCK_SETUP_PAGE: mismatch });
     assert.notEqual(checked.status, 0);
     assert.match(checked.output, /did not report the expected site, retrieval mode and model configuration/u);
@@ -263,6 +266,8 @@ test("Failed deploys and mismatched setup pages never pass the checks preceding 
   assert.equal(job.read("curl-headers").trim(), `x-vercel-protection-bypass: ${bypass}`);
   assert.ok(!(job.read("curl-arguments") + checked.output + job.read("step-summary")).includes(bypass));
   assert.match(job.read("step-summary"), /passed its configuration check/u);
+  const legacyChecked = job.run(smoke, { MOCK_SETUP_PAGE: legacy });
+  assert.equal(legacyChecked.status, 0, legacyChecked.output);
 });
 
 test("Automatic Promote uses the deployment token and waits for the confirmed production target", async t => {
