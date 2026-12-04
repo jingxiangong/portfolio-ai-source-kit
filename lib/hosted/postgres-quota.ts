@@ -14,6 +14,19 @@ export function hostedQuotaDatabaseUrl(value: string) {
   return url.href;
 }
 
+export function hostedPostgresQuotaStatus(env: NodeJS.ProcessEnv): "not-configured" | "conflict" | "incomplete" | "configured" {
+  const url = env.PORTFOLIO_HOSTED_QUOTA_DATABASE_URL;
+  if (url === undefined) return "not-configured";
+  if (env.PORTFOLIO_AI_QUOTA_SUPABASE_URL || env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY) return "conflict";
+  try {
+    hostedQuotaDatabaseUrl(url);
+    quotaReservation(env);
+    return "configured";
+  } catch {
+    return "incomplete";
+  }
+}
+
 export async function reserveHostedPostgresQuota(env: NodeJS.ProcessEnv) {
   const { minute, day, budget, reservation } = quotaReservation(env);
   const url = hostedQuotaDatabaseUrl(env.PORTFOLIO_HOSTED_QUOTA_DATABASE_URL ?? "");

@@ -233,11 +233,19 @@ jobs:
 
           model=Off
           if [[ "$PORTFOLIO_HOSTED_MODEL" == 1 ]]; then model=Configured; fi
+          if grep -Eq 'data-(retrieval|model-status)="' "$page"; then
+            retrieval_check="data-retrieval=\"$PORTFOLIO_RETRIEVAL_MODE\""
+            model_check="data-model-status=\"${model,,}\""
+          else
+            # Previously released source revisions only expose the legacy status markup.
+            retrieval_check="<dt>Retrieval</dt><dd>${PORTFOLIO_RETRIEVAL_MODE^}</dd>"
+            model_check="<dt>Model</dt><dd>$model</dd>"
+          fi
           origin=$(node -p 'new URL(process.env.PORTFOLIO_SITE_ORIGIN).origin')
           if ! grep -Fq 'Your assistant is ready' "$page" ||
             ! grep -Fq "href=\"$origin\"" "$page" ||
-            ! grep -Fq "<dt>Retrieval</dt><dd>${PORTFOLIO_RETRIEVAL_MODE^}</dd>" "$page" ||
-            ! grep -Fq "<dt>Model</dt><dd>$model</dd>" "$page"; then
+            ! grep -Fq "$retrieval_check" "$page" ||
+            ! grep -Fq "$model_check" "$page"; then
             echo '::error::Staged /setup did not report the expected site, retrieval mode and model configuration.'
             exit 1
           fi

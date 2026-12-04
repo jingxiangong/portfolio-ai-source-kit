@@ -15,8 +15,8 @@ Use a public HTTPS portfolio that allows custom scripts and embedded frames. Thi
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fvincentlow02%2Fportfolio-ai-source-kit%2Ftree%2Frelease-v1.2.7&project-name=portfolio-ai-assistant&repository-name=portfolio-ai-assistant&env=PORTFOLIO_SITE_ORIGIN&envDescription=Enter%20your%20final%20public%20HTTPS%20portfolio%20origin%2C%20with%20no%20page%20path.)
 
 1. Select **Deploy with Vercel** to install Hosted V1.0 (`v1.2.7`). Choose your Vercel scope and create the repository when prompted. Set `PORTFOLIO_SITE_ORIGIN` to the final public HTTPS origin, such as `https://www.example.com`. Include `www` if your site redirects there. Omit the page path, port, query and fragment.
-2. Open `/setup` on the new assistant's public domain. Review the indexed pages, select **Test your assistant**, and ask about a fact on one of those pages. Open the citation to check it.
-3. Copy the script from `/setup` into your portfolio's custom code or before `</body>`. Publish your portfolio, open it in a private window, and verify the chat and citation.
+2. Open `/setup` on the new assistant's public domain. Review the pages your assistant uses and open the preview. Ask about a fact on one of those pages and open the citation to check it.
+3. Follow the website installation instructions on `/setup`. If you see **Add to your website**, open it for instructions for your website platform. Copy the script into your portfolio's custom code or before `</body>`. Publish your portfolio, open it in a private window, and verify the chat and citation.
 
 If your portfolio lives in a subdirectory, such as `https://example.com/portfolio`, set the origin to `https://example.com` and configure `PORTFOLIO_SOURCE_PATHS` with the exact public pages you want indexed, such as `/portfolio,/portfolio/work`. Set both values on the assistant project before building so discovery stays within the approved pages. [Source selection settings](docs/integration.md#knowledge-sources)
 
@@ -77,7 +77,7 @@ Hybrid can help with paraphrases and cross-language queries. Retrieval can still
 
 - **Missing or stale sources** Check `/setup` for the path and snapshot time, then confirm the portfolio page is public, directly reachable, and listed in its sitemap or linked from your site. Publish first and rebuild the assistant. [Source troubleshooting](docs/integration.md#hosted-setup)
 - **The widget does not open** Check the exact portfolio origin and that the site allows scripts and frames from the assistant's domain. [Embed troubleshooting](docs/integration.md#hosted-setup)
-- **Configured still returns excerpts** The `/setup` status checks local model configuration only. Verify key validity, quota, and provider health with a controlled request. [Diagnose model fallback](docs/evaluation.md#verify-optional-model-replies)
+- If your assistant is set up for AI-generated answers and returns excerpts, verify the key, quota, and provider with a controlled request. On deployments with the **AI-Generated Answers** setup page, follow its link from `/setup` to check the configured model. [Diagnose model fallback](docs/evaluation.md#verify-optional-model-replies)
 
 [Integration and local development](docs/integration.md) · [Architecture](docs/architecture.md) · [Evaluation and tests](docs/evaluation.md)
 

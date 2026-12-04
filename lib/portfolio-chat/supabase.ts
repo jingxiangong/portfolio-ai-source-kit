@@ -31,6 +31,15 @@ export async function supabasePost(credentials: SupabaseCredentials, endpoint: s
   return fetch(new URL(endpoint, url), { method: "POST", headers, body: JSON.stringify(body), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000) });
 }
 
+export function supabaseConnectionConfigured(credentials: SupabaseCredentials): boolean {
+  try {
+    config(credentials);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function quotaReservation(env: Environment) {
   const minute = Number(env.PORTFOLIO_AI_QUOTA_PER_MINUTE), day = Number(env.PORTFOLIO_AI_QUOTA_PER_DAY);
   const budget = Number(env.PORTFOLIO_AI_DAILY_BUDGET_USD), inputPrice = Number(env.PORTFOLIO_AI_INPUT_USD_PER_MILLION), outputPrice = Number(env.PORTFOLIO_AI_OUTPUT_USD_PER_MILLION);
@@ -42,10 +51,25 @@ export function quotaReservation(env: Environment) {
   return { minute, day, budget, reservation };
 }
 
+function quotaCredentials(env: Environment): SupabaseCredentials {
+  return { url: env.PORTFOLIO_AI_QUOTA_SUPABASE_URL, key: env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY };
+}
+
+export function supabaseQuotaStatus(env: Environment): "not-configured" | "incomplete" | "configured" {
+  const credentials = quotaCredentials(env);
+  if (!credentials.url && !credentials.key) return "not-configured";
+  if (!supabaseConnectionConfigured(credentials)) return "incomplete";
+  try {
+    quotaReservation(env);
+    return "configured";
+  } catch {
+    return "incomplete";
+  }
+}
+
 export async function reserveQuota(env: Environment): Promise<boolean> {
   const { minute, day, budget, reservation } = quotaReservation(env);
-  const credentials = { url: env.PORTFOLIO_AI_QUOTA_SUPABASE_URL, key: env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY };
-  const response = await supabasePost(credentials, "/rest/v1/rpc/portfolio_ai_reserve_quota", { p_minute_limit: minute, p_daily_limit: day, p_daily_budget_usd: budget, p_request_reservation_usd: reservation });
+  const response = await supabasePost(quotaCredentials(env), "/rest/v1/rpc/portfolio_ai_reserve_quota", { p_minute_limit: minute, p_daily_limit: day, p_daily_budget_usd: budget, p_request_reservation_usd: reservation });
   if (!response.ok) throw new Error("Quota service unavailable");
   const allowed: unknown = await response.json();
   if (typeof allowed !== "boolean") throw new Error("Invalid quota response");

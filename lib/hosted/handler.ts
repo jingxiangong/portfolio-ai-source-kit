@@ -16,7 +16,7 @@ import { hostedQuestionLogEnabled, maskLogText, prepareHostedQuestionLog, writeH
 import { getHostedAssistant } from "./runtime";
 import { hostedDiscoveryReply } from "./recommendations";
 import { reserveHostedPostgresQuota } from "./postgres-quota";
-import { renderSetup, setupContentPolicy, setupDeploymentOrigin } from "./setup";
+import { getSetupPage, renderSetup, setupContentPolicy, setupDeploymentOrigin, type SetupPage } from "./setup";
 
 const enterHostedRequest = createRequestLimiter(60, 2);
 const headers = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
@@ -27,19 +27,22 @@ const setupHeaders = {
   "X-Robots-Tag": "noindex, nofollow",
 };
 
-async function serveHostedSetup(request: Request) {
+async function serveHostedSetup(request: Request, page: SetupPage) {
   try {
     const deploymentOrigin = setupDeploymentOrigin(request);
-    const { origin, corpus, modelStatus, retrieval, snapshotBytes, builtAt } = await getHostedAssistant();
+    const { origin, corpus, model, modelStatus, connections, retrieval, snapshotBytes, builtAt } = await getHostedAssistant();
     const status = {
       deploymentOrigin, origin, snapshotBytes, retrieval, builtAt,
       paths: corpus.pages.map(page => page.url),
+      pageTitles: Object.fromEntries(corpus.pages.map(page => [page.url, page.title])),
       passages: corpus.chunks.length,
       modelStatus,
+      modelDetails: model?.modelDetails,
+      connections,
     };
-    return new Response(renderSetup(status), { headers: setupHeaders });
+    return new Response(renderSetup(status, page), { headers: setupHeaders });
   } catch {
-    return new Response(renderSetup(), { status: 503, headers: setupHeaders });
+    return new Response(renderSetup(undefined, page), { status: 503, headers: setupHeaders });
   }
 }
 
@@ -68,7 +71,8 @@ async function reserveHostedModelQuota() {
 
 export async function serveHostedAsset(request: Request) {
   const path = new URL(request.url).pathname;
-  if (path === "/setup") return serveHostedSetup(request);
+  const setupPage = getSetupPage(path);
+  if (setupPage) return serveHostedSetup(request, setupPage);
   const asset = widgetAssets.get(path);
   if (!asset) return new Response("Not found", { status: 404, headers });
   try {

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { supabasePost } from "../portfolio-chat/supabase";
+import { supabaseConnectionConfigured, supabasePost } from "../portfolio-chat/supabase";
 import { productionServicesAllowed } from "../portfolio-chat/runtime-policy";
 
 export type HostedQuestionLog = {
@@ -23,6 +23,11 @@ export function hostedQuestionLogEnabled() {
   if (!productionServicesAllowed(env) || env.PORTFOLIO_HOSTED_QUESTION_LOG !== "1") return false;
   const { url, key } = questionLogConnection();
   return Boolean(url && key);
+}
+
+export function hostedQuestionLogStatus(): "off" | "incomplete" | "configured" {
+  if (process.env.PORTFOLIO_HOSTED_QUESTION_LOG !== "1") return "off";
+  return hostedQuestionLogEnabled() && supabaseConnectionConfigured(questionLogConnection()) ? "configured" : "incomplete";
 }
 
 export function maskLogText(value: string, maxLength: number) {

@@ -9,9 +9,18 @@ import { retrievalMode } from "../portfolio-chat/embedding-model.mjs";
 import { defaultPortfolioChatConfig, sourcePath } from "../portfolio-chat/engine-config";
 import { createModelReply } from "../portfolio-chat/source-reply";
 import { productionServicesAllowed } from "../portfolio-chat/runtime-policy";
+import { supabaseQuotaStatus } from "../portfolio-chat/supabase";
+import { hostedPostgresQuotaStatus } from "./postgres-quota";
+import { hostedQuestionLogStatus } from "./question-log";
 import { parseHostedRecommendations } from "./recommendations";
 
 export type HostedModelStatus = "off" | "not-configured" | "configured";
+export type HostedSetupModel = ReturnType<typeof createModelReply>["modelDetails"];
+export type HostedSetupConnections = {
+  supabaseQuotaStatus: ReturnType<typeof supabaseQuotaStatus>;
+  postgresQuotaStatus: ReturnType<typeof hostedPostgresQuotaStatus>;
+  questionLoggingStatus: ReturnType<typeof hostedQuestionLogStatus>;
+};
 
 async function loadHostedAssistant() {
   if (process.env.PORTFOLIO_HOSTED_ENABLED === "0") throw new Error("The Hosted assistant is disabled");
@@ -57,9 +66,14 @@ async function loadHostedAssistant() {
     }
   }
   const modelStatus: HostedModelStatus = model ? "configured" : modelRequested ? "not-configured" : "off";
+  const connections: HostedSetupConnections = {
+    supabaseQuotaStatus: supabaseQuotaStatus(process.env),
+    postgresQuotaStatus: hostedPostgresQuotaStatus(process.env),
+    questionLoggingStatus: hostedQuestionLogStatus(),
+  };
   const builtAt = typeof stored.builtAt === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u.test(stored.builtAt) &&
     Number.isFinite(Date.parse(stored.builtAt)) ? stored.builtAt : undefined;
-  return { origin, corpus, config, retrieval, model, modelStatus, snapshotBytes: snapshot.byteLength, builtAt, recommendations };
+  return { origin, corpus, config, retrieval, model, modelStatus, connections, snapshotBytes: snapshot.byteLength, builtAt, recommendations };
 }
 
 let assistant: ReturnType<typeof loadHostedAssistant> | undefined;
