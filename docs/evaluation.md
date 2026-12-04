@@ -26,13 +26,13 @@ Atlas verifies the native production API and browser interactions, including aut
 
 ### Hosted acceptance on an existing portfolio
 
-Use an assistant test project connected to the release candidate branch. Check the SHA on the deployment before enabling the embed on the site. For the first install, use `keyword` and `PORTFOLIO_HOSTED_MODEL=0` with the site's homepage and one public project page.
+Use an assistant test project connected to the release candidate branch. Check the SHA on the deployment before enabling the embed on the site. For the first install, use the site's homepage and one public project page. Select Standard Search (Keyword Search) with `PORTFOLIO_RETRIEVAL_MODE=keyword` and set `PORTFOLIO_HOSTED_MODEL=0`.
 
 | Check | Pass condition |
 | --- | --- |
 | Source capture | The build lists the approved URLs and finds passages for each. |
 | Cited answer | A specific, published fact is correct and **Sources** opens the passage that supports it. A question about an unpublished fact shows insufficient information without a citation. |
-| Visitor wording | Have the site owner rephrase the known question without copying the page. If visitors use another language, try that too. Record which questions found the right passage. If keyword search misses an important question, rebuild with Hybrid and repeat it before choosing a retrieval mode. |
+| Visitor wording | Have the site owner rephrase the known question without copying the page. If visitors use another language, try that too. Record which questions found the right passage. If Standard Search misses an important question, rebuild with Enhanced Search (Hybrid Search) and repeat it before choosing a retrieval mode. |
 | Embed | The launcher, question field and source links work in desktop and mobile browsers on the real portfolio. A related-section follow-up opens the matching section. |
 | Refresh | Change a public test fact, rebuild the assistant, and ask the same question. Its answer and citation reflect the update. |
 
