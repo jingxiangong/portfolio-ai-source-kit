@@ -12,6 +12,7 @@ import { buildDiscoveredCorpus } from "./discover-sources.mts";
 import { hostedResourceLoader, launchHostedPortfolioBrowser } from "./hosted-resource.mts";
 import { loadKnowledgeSources, type DeclaredSource } from "./source-plan";
 import { printIndexedSources } from "./source-report";
+import { parseHostedRecommendations } from "../../lib/hosted/recommendations";
 
 const localConfig = await readFile(".env.local", "utf8").catch((error: NodeJS.ErrnoException) => {
   if (error.code !== "ENOENT") throw error;
@@ -25,6 +26,7 @@ for (const key of ["PORTFOLIO_SITE_ORIGIN", "PORTFOLIO_KNOWLEDGE_CONFIG", "PORTF
 const origin = hostedPortfolioOrigin(process.env.PORTFOLIO_SITE_ORIGIN);
 const { manifest, paths, excludePaths, selection } = hostedSourceSelection(process.env);
 const mode = retrievalMode(process.env, "keyword");
+const declared = manifest ? (await import(pathToFileURL(resolve(manifest)).href)).default : undefined;
 for (const path of paths) knowledgePath(path);
 
 async function captureCorpus() {
@@ -37,7 +39,7 @@ async function captureCorpus() {
       return corpus;
     }
     const sources = manifest
-      ? await loadKnowledgeSources((await import(pathToFileURL(resolve(manifest)).href)).default?.sources as DeclaredSource[],
+      ? await loadKnowledgeSources(declared?.sources as DeclaredSource[],
         process.cwd(), page => capturePublishedSource(browser, origin, page, "hosted", loadResource),
         url => captureSiteSource(browser, origin, url, "hosted", loadResource))
       : [];
@@ -54,11 +56,12 @@ async function captureCorpus() {
 }
 
 const verified = await captureCorpus();
+const recommendations = parseHostedRecommendations(declared?.recommendations, verified);
 await prepareEmbeddingModel(process.cwd(), mode);
 const corpus = await indexPortfolioCorpus(verified, embeddingProvider(undefined, mode));
 const directory = join(process.cwd(), ".portfolio-knowledge");
 const temporary = join(directory, `hosted.${randomUUID()}.tmp`);
-const snapshot = JSON.stringify({ origin, selection, builtAt: new Date().toISOString(), corpus }) + "\n";
+const snapshot = JSON.stringify({ origin, selection, builtAt: new Date().toISOString(), corpus, recommendations }) + "\n";
 await mkdir(directory, { recursive: true });
 try {
   await writeFile(temporary, snapshot, { flag: "wx" });

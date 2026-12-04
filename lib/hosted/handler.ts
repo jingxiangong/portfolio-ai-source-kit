@@ -3,6 +3,7 @@ import "server-only";
 import { checkRateLimit } from "@vercel/firewall";
 import { after } from "next/server";
 import { hostedPortfolioOrigin } from "../knowledge/hosted-origin";
+import { resolveGuardianReply } from "../portfolio-chat/guardian";
 import { resolveResponseLanguage } from "../portfolio-chat/language";
 import { readPortfolioRequest } from "../portfolio-chat/request-body";
 import { createRequestLimiter } from "../portfolio-chat/request-limits";
@@ -13,6 +14,8 @@ import { RequestTiming } from "../portfolio-chat/timing";
 import { readWidgetAsset, widgetAssets, widgetFramePolicy } from "../portfolio-chat/widget-assets";
 import { hostedQuestionLogEnabled, maskLogText, prepareHostedQuestionLog, writeHostedQuestionLog, type HostedQuestionLog } from "./question-log";
 import { getHostedAssistant } from "./runtime";
+import { hostedDiscoveryReply } from "./recommendations";
+import { reserveHostedPostgresQuota } from "./postgres-quota";
 import { renderSetup, setupContentPolicy, setupDeploymentOrigin } from "./setup";
 
 const enterHostedRequest = createRequestLimiter(60, 2);
@@ -41,6 +44,12 @@ async function serveHostedSetup(request: Request) {
 }
 
 async function reserveHostedModelQuota() {
+  if (process.env.PORTFOLIO_HOSTED_QUOTA_DATABASE_URL !== undefined) {
+    if (process.env.PORTFOLIO_AI_QUOTA_SUPABASE_URL || process.env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY) {
+      throw new Error("Configure one Hosted quota backend");
+    }
+    return reserveHostedPostgresQuota(process.env);
+  }
   if (process.env.PORTFOLIO_AI_QUOTA_SUPABASE_URL || process.env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY) return reserveQuota(process.env);
 
   // The generated deployment URL can require Vercel authentication even in production.
@@ -115,7 +124,7 @@ export async function answerHostedQuestion(request: Request) {
       httpStatus = 400;
       return Response.json({ error: "Enter a question of up to 2,000 characters." }, { status: 400, headers });
     }
-    const { origin, corpus, config, model } = await timing.measure("knowledge", getHostedAssistant);
+    const { origin, corpus, config, model, recommendations } = await timing.measure("knowledge", getHostedAssistant);
     let question;
     try { question = validateWidgetQuestion(body, corpus); }
     catch {
@@ -129,10 +138,18 @@ export async function answerHostedQuestion(request: Request) {
     request.signal.throwIfAborted();
     if (followUp) timing.answer("excerpt");
     modelUnavailable = !followUp && !model && process.env.PORTFOLIO_HOSTED_MODEL === "1" && productionServicesAllowed(process.env);
-    const result = followUp ? widgetFollowUpReply(corpus, followUp) : model
+    const latestQuestion = messages.at(-1)!.content;
+    const discovery = !followUp && !quote && !resolveGuardianReply(latestQuestion, language)
+      ? hostedDiscoveryReply(corpus, latestQuestion, language, recommendations, config)
+      : null;
+    if (discovery) timing.answer("direct");
+    const result = followUp ? widgetFollowUpReply(corpus, followUp) : discovery ?? (model
       ? await model(messages, language, quote, { page, signal: request.signal, reserve: reserveHostedModelQuota, fallbackToExcerpt: true, timing })
-      : await excerptReply(corpus, messages, language, quote, page, timing, config);
-    const payload = widgetResponse(result, origin, followUp ? undefined : { corpus, language, messages, config });
+      : await excerptReply(corpus, messages, language, quote, page, timing, config));
+    const payload = {
+      ...widgetResponse(result, origin, followUp ? undefined : { corpus, language, messages, config }),
+      ...(discovery && { recommendationGroups: discovery.recommendationGroups }),
+    };
     const response = Response.json(payload, { headers });
     answerStatus = "excerptFallback" in result && result.excerptFallback ? "excerpt_fallback" :
       "insufficient" in result && result.insufficient ? "insufficient" : "answered";
