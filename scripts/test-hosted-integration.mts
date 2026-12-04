@@ -256,13 +256,13 @@ async function verifySetupModel(base: string, calls: () => Promise<string[]>,
   assert.ok(aiSetup.includes('href="https://github.com/vincentlow02/portfolio-ai-source-kit/blob/main/docs/advanced-setup.md#generated-answers"'));
   assert.doesNotMatch(page, /qwen3\.7-flash/u);
   if (expected === "configured") {
-    assert.match(page, />\s*AI-generated\s*</u);
+    assert.match(page, /<dd>AI-generated Answers<[^>]+>LLM Generation</u);
     assert.match(page, /Model usage fees may apply/u);
     assert.doesNotMatch(page, /No model API (?:costs|key required)/u);
     assert.match(aiSetup, /Qwen/u);
     assert.match(aiSetup, /qwen3\.7-flash/u);
   } else {
-    assert.match(page, />\s*Content-based\s*</u);
+    assert.match(page, /<dd>Content-based Answers<[^>]+>Extractive Answers</u);
     assert.match(page, /No model API costs/u);
     assert.match(page, /No model API key required/u);
     assert.doesNotMatch(aiSetup, /qwen3\.7-flash/u);
@@ -312,7 +312,9 @@ try {
     }
     const page = await verifySetupModel(base, calls, "off");
     assert.match(page, /data-retrieval="hybrid"/u);
-    assert.match(await readSetupPage(base, "/setup/smarter-search"), /Hybrid retrieval/u);
+    assert.match(page, /<dd>Enhanced Search<[^>]+>Hybrid Search</u);
+    assert.match(page, /<h3>Enhanced Search<[^>]+>Hybrid Search</u);
+    assert.match(await readSetupPage(base, "/setup/smarter-search"), /Current search mode: <strong>Enhanced Search<\/strong><[^>]+>Hybrid Search/u);
     const asset = await fetch(base);
     assert.equal(asset.status, 200);
     assert.equal(asset.headers.get("Cache-Control"), "no-store");
@@ -685,7 +687,8 @@ try {
     assert.match(website, /id="website-platform"/u);
     assert.match(website, /\bPublish\b/u);
     assert.match(website, /PORTFOLIO_SITE_ORIGIN/u);
-    assert.match(search, /Hybrid retrieval/u);
+    assert.match(search, /Current search mode: <strong>Standard Search<\/strong><[^>]+>Keyword Search/u);
+    assert.match(search, /Hybrid Search uses matching words and meanings/u);
     assert.match(usage, /\bestimat\w*\b/iu);
     assert.match(usage, /\bprovider\b/iu);
     assert.match(usage, /\bbill\w*\b/iu);
@@ -694,10 +697,15 @@ try {
     assert.match(page, /data-question-logging="off"/u);
     const headings = Array.from(page.matchAll(/<h2\b[^>]*>\s*([^<]+)<\/h2>/gu), match => match[1].trim());
     assert.deepEqual(headings.slice(0, 4), [
-      "Your assistant at a glance", "Add to your website", "Make your assistant smarter", "Your assistant's knowledge",
+      "Your assistant at a glance", "Add to your website", "Enhance your assistant", "Your assistant's knowledge",
     ]);
-    assert.match(page, /Smarter Search/u);
-    assert.match(page, /Visitor Question Insights/u);
+    assert.match(page, /<dd>Standard Search<[^>]+>Keyword Search/u);
+    assert.match(page, /<h3>Enable Enhanced Search<[^>]+>Hybrid Search/u);
+    assert.match(page, /Set up Enhanced Search/u);
+    assert.match(page, /<h3>Connect an AI Model<[^>]+>LLM Generation/u);
+    assert.match(page, /Set up your AI model/u);
+    assert.match(page, /<dt>Question Saving<[^>]+>Question Logging/u);
+    assert.match(page, /<h3>AI Usage &amp; Cost Limits<[^>]+>Shared Quota/u);
     assert.match(page, /Pages your assistant uses/u);
     assert.match(page, /\b2 (?:portfolio )?pages\b/u);
     assert.match(page, /Text sections/u);

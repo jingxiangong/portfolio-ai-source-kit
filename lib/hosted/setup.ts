@@ -26,10 +26,10 @@ const providerNames: Record<string, string> = { qwen: "Qwen", openai: "OpenAI", 
 
 const setupTopicTitles = {
   website: "Add to your website",
-  "ai-answers": "AI-Generated Answers",
-  "smarter-search": "Smarter Search",
-  "usage-controls": "AI Usage & Cost Control",
-  "question-saving": "Visitor Question Insights",
+  "ai-answers": "AI-generated Answers",
+  "smarter-search": "Enhanced Search",
+  "usage-controls": "AI Usage & Cost Limits",
+  "question-saving": "Question Saving",
   knowledge: "Advanced knowledge details",
 };
 
@@ -47,11 +47,16 @@ export function getSetupPage(pathname: string): SetupPage | undefined {
   if (Object.hasOwn(setupTopicTitles, topic)) return topic as SetupTopic;
 }
 
+const searchLabels = {
+  keyword: { label: "Standard Search", technical: "Keyword Search" },
+  hybrid: { label: "Enhanced Search", technical: "Hybrid Search" },
+};
+
 const answerPresentation = {
   off: {
     usage: "Off",
     costStatus: "The AI model is off.",
-    action: "Enable AI-generated answers",
+    action: "Set up your AI model",
     legacyLabel: "Off",
   },
   "not-configured": {
@@ -117,6 +122,7 @@ const styles = `
   .overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .65rem; }
   .overview > div { padding: .65rem .85rem; border: 1px solid #ece9f2; border-radius: .55rem; background: #faf9fc; }
   .overview dd { font-size: 1.02rem; overflow-wrap: anywhere; }
+  .technical-label { display: block; margin-top: .125rem; color: #55596e; font-size: .75rem; font-weight: 400; line-height: 1.4; }
   .overview-copy { margin-top: .85rem; color: #55596e; }
   .upgrade-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: .75rem; margin-top: 1rem; }
   .upgrade { padding: .95rem; border: 1px solid #ece9f2; border-radius: .6rem; }
@@ -217,6 +223,7 @@ const utcDateTime = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", time
 
 function assistantOverview(status: SetupStatus) {
   const hybrid = status.retrieval === "hybrid";
+  const search = searchLabels[status.retrieval];
   const answer = answerPresentation[status.modelStatus];
   const generatesAnswers = status.modelStatus === "configured";
   const { questionLoggingStatus } = status.connections;
@@ -227,10 +234,10 @@ function assistantOverview(status: SetupStatus) {
     <section aria-labelledby="overview-title">
       <h2 id="overview-title">Your assistant at a glance</h2>
       <dl class="overview">
-        <div><dt>Answer mode</dt><dd>${generatesAnswers ? "AI-generated" : "Content-based"}</dd></div>
-        <div data-retrieval="${status.retrieval}"><dt>Search mode</dt><dd>${hybrid ? "Smarter Search" : "Keyword"}</dd></div>
+        <div><dt>Answer mode</dt><dd>${generatesAnswers ? "AI-generated Answers" : "Content-based Answers"}<span class="technical-label">${generatesAnswers ? "LLM Generation" : "Extractive Answers"}</span></dd></div>
+        <div data-retrieval="${status.retrieval}"><dt>Search mode</dt><dd>${search.label}<span class="technical-label">${search.technical}</span></dd></div>
         <div data-model-status="${status.modelStatus}"><dt>AI model usage</dt><dd>${answer.usage}</dd></div>
-        <div data-question-logging="${questionLoggingStatus}"><dt>Question saving</dt><dd>${logging.label}</dd></div>
+        <div data-question-logging="${questionLoggingStatus}"><dt>Question Saving<span class="technical-label">Question Logging</span></dt><dd>${logging.label}</dd></div>
       </dl>
       <p class="overview-copy">${generatesAnswers
         ? "Your assistant can write answers based on your portfolio and link to the pages it used."
@@ -246,29 +253,29 @@ function assistantUpgrades(status: SetupStatus) {
 
   return `
     <section aria-labelledby="upgrades-title">
-      <h2 id="upgrades-title">Make your assistant smarter</h2>
+      <h2 id="upgrades-title">Enhance your assistant</h2>
       <p class="hint">Your assistant can answer from your portfolio without these upgrades.</p>
       <div class="upgrade-grid">
         <article class="upgrade">
-          <h3>AI-Generated Answers</h3>
+          <h3>Connect an AI Model<span class="technical-label">LLM Generation</span></h3>
           <p>Write answers in everyday language using your portfolio.</p>
           <p class="status">Requires a model API key. Usage fees may apply.</p>
           <a class="setup-link" href="${setupPath("ai-answers")}">${answer.action}</a>
         </article>
         <article class="upgrade">
-          <h3>Smarter Search</h3>
+          <h3>${hybrid ? "Enhanced Search" : "Enable Enhanced Search"}<span class="technical-label">Hybrid Search</span></h3>
           <p>Find relevant pages when visitors use different words to ask about the same topic.</p>
           <p class="status">${hybrid ? "In use. Search has no model API fees." : "Search has no model API fees."}</p>
-          <a class="setup-link" href="${setupPath("smarter-search")}">${hybrid ? "View search settings" : "Set up smarter search"}</a>
+          <a class="setup-link" href="${setupPath("smarter-search")}">${hybrid ? "View search settings" : "Set up Enhanced Search"}</a>
         </article>
         <article class="upgrade" data-supabase-quota="${supabaseQuotaStatus}" data-postgres-quota="${postgresQuotaStatus}">
-          <h3>AI Usage &amp; Cost Control</h3>
+          <h3>AI Usage &amp; Cost Limits<span class="technical-label">Shared Quota</span></h3>
           <p>Limit AI requests and manage model usage before turning on AI answers.</p>
           <p class="status">${answer.costStatus}</p>
           <a class="setup-link" href="${setupPath("usage-controls")}">View usage controls</a>
         </article>
         <article class="upgrade">
-          <h3>Visitor Question Insights</h3>
+          <h3>Question Saving<span class="technical-label">Question Logging</span></h3>
           <p>Save questions and replies to learn what visitors ask about your work.</p>
           <p class="status">${logging.description}</p>
           <a class="setup-link" href="${setupPath("question-saving")}">${logging.action}</a>
@@ -386,7 +393,7 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic) {
       const model = status.modelStatus === "configured" ? status.modelDetails : undefined;
       return `
         <section class="detail-copy" aria-labelledby="ai-steps-title">
-          <h2 id="ai-steps-title">Set up AI answers</h2>
+          <h2 id="ai-steps-title">Set up your AI model<span class="technical-label">LLM Generation</span></h2>
           <p>${answerPresentation[status.modelStatus].costStatus}</p>
           ${model ? `<p>Configured model: <strong>${escapeHtml(providerNames[model.provider] ?? model.provider)}</strong> · <code>${escapeHtml(model.name)}</code></p>` : ""}
           <ol class="steps">
@@ -409,22 +416,24 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic) {
           <p>When AI generation is unavailable or its configured quota is exhausted, the assistant can fall back to content-based answers with quotes from your portfolio.</p>
         </section>`;
     }
-    case "smarter-search":
+    case "smarter-search": {
+      const search = searchLabels[status.retrieval];
       return `
         <section class="detail-copy" aria-labelledby="search-settings-title">
           <h2 id="search-settings-title">Search settings</h2>
-          <p>Current search mode: <strong>${status.retrieval === "hybrid" ? "Smarter Search" : "Keyword"}</strong></p>
-          <p>Hybrid retrieval uses matching words and meanings. It uses local embeddings and runs without an external model API.</p>
-          <p>Set <code>PORTFOLIO_RETRIEVAL_MODE=hybrid</code> and redeploy. Hybrid search uses additional build and hosting resources.</p>
+          <p>Current search mode: <strong>${search.label}</strong><span class="technical-label">${search.technical}</span></p>
+          <p>Hybrid Search uses matching words and meanings. It uses local embeddings and runs without an external model API.</p>
+          <p>Set <code>PORTFOLIO_RETRIEVAL_MODE=hybrid</code> and redeploy. Hybrid Search uses additional build and hosting resources.</p>
           <p><a href="${searchGuide}">Open the search setup guide</a></p>
         </section>`;
+    }
     case "usage-controls": {
       const { postgresQuotaStatus, supabaseQuotaStatus } = status.connections;
       const usesPostgres = postgresQuotaStatus !== "not-configured";
       const quotaDetails = usesPostgres ? postgresQuotaPresentation[postgresQuotaStatus] : quotaPresentation[supabaseQuotaStatus];
       return `
         <section class="detail-copy" aria-labelledby="usage-settings-title">
-          <h2 id="usage-settings-title">Usage settings</h2>
+          <h2 id="usage-settings-title">Usage settings<span class="technical-label">Shared Quota</span></h2>
           <p>${answerPresentation[status.modelStatus].costStatus}</p>
           <p>${quotaDetails}</p>
           <p>Request limits cap the number of calls. ${usesPostgres ? "PostgreSQL" : "Supabase"} can also reserve an estimated cost per call against an app budget. Your model provider determines the actual bill and any provider-side spending cap.</p>
@@ -436,7 +445,7 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic) {
       const { questionLoggingStatus } = status.connections;
       return `
         <section class="detail-copy" aria-labelledby="logging-settings-title">
-          <h2 id="logging-settings-title">Question saving settings</h2>
+          <h2 id="logging-settings-title">Question saving settings<span class="technical-label">Question Logging</span></h2>
           <p>${loggingPresentation[questionLoggingStatus].description}</p>
           <p>Question logging requires a Supabase project. ${questionLoggingStatus === "configured" ? "Verify with a test question before relying on saved records." : "You can set it up with either answer mode."}</p>
           <p>Tell visitors what you save, restrict access to the records, and set a retention period.</p>
