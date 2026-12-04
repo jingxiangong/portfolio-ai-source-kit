@@ -245,3 +245,9 @@ Model preview binds to loopback and can incur provider charges. Ask about an app
 Copy `examples/atlas-portfolio` into a new directory. Run `node scripts/copy-portfolio-kit.mjs /absolute/path/to/atlas` from the Kit checkout. In the Atlas directory, run `npm ci`, `npm run build` and `npm run typecheck`. Copy its `.env.example` to `.env.local`, set `PORTFOLIO_AI_LOCAL_DEV=1`, and start `npm run dev` to try excerpts.
 
 From the Kit root, `npm run test:offline` runs the regression suite and `npm run test:integration` checks a fresh Atlas installation. `node --import tsx scripts/test-hosted-integration.mts` checks Hosted and `node scripts/test-registry-install.mjs --local` checks the Registry in two hosts. These tests use fake model and quota services.
+
+### Hosted discovery cards
+
+An explicit knowledge manifest can include a `recommendations.projects` array next to `sources`. Use published case-study IDs, in the desired order for questions without a stated interest. Each entry contains `id`, a same-origin `cover` path under `/images/`, localized `alt`, `summary` and `reason` objects keyed by `en`, `zh`, and `ja`, and an `interests` array of short terms visitors might use. `en` is the copy fallback. Enter related terms in every supported language where appropriate.
+
+Discovery questions are handled the same way with generated answers and cited excerpts. Projects and articles use separate groups, and the widget renders links only to the connected portfolio. Articles are drawn from approved sources marked `kind: "blog"`. Other conversations continue to use the normal answer and follow-up flow.

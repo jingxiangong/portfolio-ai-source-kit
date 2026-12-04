@@ -31,7 +31,7 @@ export async function supabasePost(credentials: SupabaseCredentials, endpoint: s
   return fetch(new URL(endpoint, url), { method: "POST", headers, body: JSON.stringify(body), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000) });
 }
 
-export async function reserveQuota(env: Environment): Promise<boolean> {
+export function quotaReservation(env: Environment) {
   const minute = Number(env.PORTFOLIO_AI_QUOTA_PER_MINUTE), day = Number(env.PORTFOLIO_AI_QUOTA_PER_DAY);
   const budget = Number(env.PORTFOLIO_AI_DAILY_BUDGET_USD), inputPrice = Number(env.PORTFOLIO_AI_INPUT_USD_PER_MILLION), outputPrice = Number(env.PORTFOLIO_AI_OUTPUT_USD_PER_MILLION);
   if (!Number.isInteger(minute) || minute < 1 || minute > 10000 || !Number.isInteger(day) || day < 1 || day > 1000000 || !Number.isFinite(budget) || budget <= 0 || !Number.isFinite(inputPrice) || inputPrice <= 0 || !Number.isFinite(outputPrice) || outputPrice <= 0) throw new Error("Invalid quota configuration");
@@ -39,6 +39,11 @@ export async function reserveQuota(env: Environment): Promise<boolean> {
   // Reserve for 100k input tokens at the uncached rate, plus 700 output tokens.
   const reservation = Math.ceil((100000 * inputPrice + 700 * outputPrice) * 1000000 / 1000000) / 1000000;
   if (!Number.isFinite(reservation) || reservation <= 0 || reservation > budget) throw new Error("Quota reservation exceeds budget");
+  return { minute, day, budget, reservation };
+}
+
+export async function reserveQuota(env: Environment): Promise<boolean> {
+  const { minute, day, budget, reservation } = quotaReservation(env);
   const credentials = { url: env.PORTFOLIO_AI_QUOTA_SUPABASE_URL, key: env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY };
   const response = await supabasePost(credentials, "/rest/v1/rpc/portfolio_ai_reserve_quota", { p_minute_limit: minute, p_daily_limit: day, p_daily_budget_usd: budget, p_request_reservation_usd: reservation });
   if (!response.ok) throw new Error("Quota service unavailable");

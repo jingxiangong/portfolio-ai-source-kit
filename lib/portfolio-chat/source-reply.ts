@@ -43,7 +43,7 @@ export function widgetFollowUpReply(corpus: PortfolioCorpus, chunk: PortfolioChu
 }
 
 export function widgetResponse(result: { answer: string; sources: ReadonlyArray<{ id?: string; section: string; url: string }>; followUpQuestions?: string[]; excerptFallback?: true }, origin: string,
-  context?: { corpus: PortfolioCorpus; language: ResponseLanguage; messages: readonly ChatMessage[]; config?: typeof defaultPortfolioChatConfig }) {
+  context?: { corpus: PortfolioCorpus; language: ResponseLanguage; messages: readonly ChatMessage[]; config?: typeof defaultPortfolioChatConfig; followUpPage?: string }) {
   const answerParts = answerLinkParts(result.answer, origin);
   // Open widgets can keep using their original script after the server restarts.
   const answer = answerParts?.map(part => {
@@ -55,7 +55,7 @@ export function widgetResponse(result: { answer: string; sources: ReadonlyArray<
   const followUpSourceIds: string[] = [];
   if (context) {
     followUps = [];
-    for (const chunk of relatedFollowUpSections(context.corpus, result.sources, context.messages, context.language, context.config)) {
+    for (const chunk of relatedFollowUpSections(context.corpus, result.sources, context.messages, context.language, context.config, context.followUpPage)) {
       followUps.push(widgetFollowUpQuestion(chunk, context.language));
       followUpSourceIds.push(chunk.chunkId);
     }

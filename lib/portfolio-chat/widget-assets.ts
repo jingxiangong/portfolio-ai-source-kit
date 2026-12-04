@@ -18,7 +18,7 @@ export const widgetAssets = new Map<string, { file: string; type: string }>([
 ]);
 
 export function widgetFramePolicy(origin: string) {
-  return `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors ${origin}`;
+  return `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' ${origin}; font-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors ${origin}`;
 }
 
 export async function readWidgetAsset(root: string, path: string, config?: { origin: string; paths: string[]; questionLogEnabled?: boolean }) {

@@ -118,7 +118,61 @@ function viewSources(sources) {
   return metadata;
 }
 
-function showAnswer(status, { answer, sources = [], followUpQuestions = [], answerParts = [answer], excerptFallback = false, followUpSourceIds = [] }) {
+function portfolioUrl(path) {
+  try {
+    const url = new URL(path, portfolioOrigin);
+    if (url.origin === portfolioOrigin && !url.username && !url.password) return url;
+  } catch { /* The recommendation may no longer be available. */ }
+  return null;
+}
+
+function viewRecommendations(groups) {
+  const recommendations = document.createDocumentFragment();
+  for (const group of groups) {
+    const section = document.createElement("section");
+    section.className = "recommendationGroup";
+    section.setAttribute("aria-label", group.title);
+    const heading = document.createElement("h2");
+    heading.textContent = group.title;
+    section.append(heading);
+    for (const item of group.items) {
+      const url = portfolioUrl(item.url);
+      if (!url || !item.title) continue;
+      const link = document.createElement("a");
+      link.className = group.kind === "projects" ? "projectCard" : "articleRecommendation";
+      link.href = url.href;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      const cover = item.cover && portfolioUrl(item.cover);
+      if (group.kind === "projects" && cover) {
+        const image = document.createElement("img");
+        image.src = cover.href;
+        image.alt = item.alt ?? "";
+        image.loading = "lazy";
+        image.decoding = "async";
+        link.append(image);
+      }
+      const copy = document.createElement("div");
+      copy.className = "recommendationCopy";
+      const title = document.createElement("strong");
+      title.textContent = item.title;
+      copy.append(title);
+      for (const [className, value] of [["recommendationSummary", item.summary], ["recommendationReason", item.reason]]) {
+        if (!value) continue;
+        const paragraph = document.createElement("span");
+        paragraph.className = className;
+        paragraph.textContent = value;
+        copy.append(paragraph);
+      }
+      link.append(copy);
+      section.append(link);
+    }
+    if (section.children.length > 1) recommendations.append(section);
+  }
+  return recommendations;
+}
+
+function showAnswer(status, { answer, sources = [], followUpQuestions = [], answerParts = [answer], excerptFallback = false, followUpSourceIds = [], recommendationGroups = [] }) {
   const reply = document.createElement("div");
   reply.className = "assistant";
   reply.setAttribute("role", "group");
@@ -146,6 +200,7 @@ function showAnswer(status, { answer, sources = [], followUpQuestions = [], answ
     text.append(link);
   }
   reply.append(text);
+  reply.append(viewRecommendations(recommendationGroups));
   const citations = viewSources(sources);
   if (citations) reply.append(citations);
   if (followUpQuestions.length) {
