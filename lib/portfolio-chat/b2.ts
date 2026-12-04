@@ -56,6 +56,9 @@ const researchQuestion = /(?:\b(?:research|study|studies|interview(?:ed|s|ing)?|
 const interviewMention = /(?:\binterview(?:ed|s|ing)?\b|访谈|訪談|采访|採訪|インタビュー)/iu;
 const articleQuestion = /(?:\b(?:article|blog post|wrote|written|published)\b|文章|博文|の記事|公開した|書いた)/iu;
 const renderedRoleLabel = /\bMy (?:[Rr]ole|[Cc]ontributions?|[Rr]esponsibilities)\s+(?=[\p{Lu}\p{N}])/u;
+// The Hosted welcome prompts refer to the owner without using the configured name.
+const genericOwnerOverviewQuestion = /^(?:(?:tell\s+me(?:\s+more)?\s+about|who\s+is)\s+(?:the\s+)?portfolio\s+owner|how\s+does\s+the\s+owner\s+approach\s+their\s+work)[?!.\s]*$/iu;
+const localizedOwnerOverviewQuestion = /^(?:介绍(?:一下)?这份作品集的作者|这份作品集的作者是怎么开展设计工作的|このポートフォリオの作成者(?:について教えてください|はどのようにデザインに取り組んでいますか))[?？!.。\s]*$/u;
 const personalOverviewQuestion = /(?:\bwho\s+(?:is|was)\s+portfolioowner\b|\blearn\s+(?:more\s+)?about\s+portfolioowner\b|\btell\s+me(?:\s+more)?\s+about\s+(?:portfolioowner|him)\b|\bwhat\s+(?:kind|type)\s+of\s+(?:product\s+)?designer\s+is\s+portfolioowner\b|\bhow\s+(?:does|do)\s+(?:portfolioowner|he)\s+(?:approach|think about)\s+(?:product\s+)?design\b|\bportfolioowner(?:'s)?\s+(?:background|profile|design(?:er)?(?:\s+approach|\s+philosophy)?)\b|\btell\s+me(?:\s+more)?\s+about\s+portfolioowner(?:'s)?\s+(?:design|background|work)\b|(?:告诉我|介绍|说说|了解)[^?？]{0,20}关于\s*portfolioowner|portfolioowner\s*(?:是怎样|是什么样|是谁|的背景|的设计理念|的设计方式)|portfolioowner\s*について(?:教えて|知りたい|紹介|説明|もっと)?|portfolioowner\s*はどんな(?:デザイナー|人)|portfolioowner\s*の(?:プロフィール|背景|デザインへの考え|デザイン哲学)|デザインに対するportfolioownerの考え)/iu;
 const ownerIdentityQuestion = /(?:\bwho\s+owns\s+this\s+portfolio\b|\bwhat(?:['’]s|\s+is)\s+(?:(?:his|her|their|portfolioowner(?:['’]s))\s+name|the\s+name\s+of\s+portfolioowner)\b|(?:作品集主人|作者|站[长長]|portfolioowner)\s*(?:是谁|是誰|的(?:名字|姓名))|(?:ポートフォリオの作成者|portfolioowner)\s*(?:は誰|の名前))/iu;
 const representativeProjectQuestion = /(?:\bwhich\s+projects?\b[^?]{0,80}\b(?:demonstrat|show|reflect)[^?]{0,40}\b(?:design|approach|work)\b|\bwhich\s+project\b[^?]{0,80}\b(?:best\s+)?(?:demonstrat|show|reflect)\b|(?:哪些|哪个|哪個|どの|どんな)[^?？]{0,40}(?:项目|作品|プロジェクト)[^?？]{0,50}(?:体现|展现|示す|表す|设计|設計))/iu;
@@ -156,7 +159,9 @@ export async function buildB2Pack(corpus: PortfolioCorpus, messages: ChatMessage
   const hasCatalog = Boolean(config.projectDirectoryPath || corpus.caseStudies.length);
   const listRequested = fullProjectList.test(ownerQuery) && !explicit.length && !comparison &&
     (!allowUnstructuredCatalog || hasCatalog || topicQualified);
-  const personal = !explicit.length && (personalOverviewQuestion.test(ownerQuery) || ownerIdentityQuestion.test(ownerQuery) ||
+  const normalizedQuery = query.normalize("NFKC").trim();
+  const personal = !explicit.length && (genericOwnerOverviewQuestion.test(normalizedQuery) || localizedOwnerOverviewQuestion.test(normalizedQuery) ||
+    personalOverviewQuestion.test(ownerQuery) || ownerIdentityQuestion.test(ownerQuery) ||
     /(?:介绍|介紹|了解)(?:一下)?\s*portfolioowner\s*[?？。！!]*$|portfolioowner\s*について(?:教えて|知りたい|紹介|説明)/iu.test(ownerQuery));
   const referencedProject = !explicit.length && !resolved.ambiguous && resolved.projects.length > 0;
   const pageProject = selectedChunk?.projectId ?? page?.projectId;
