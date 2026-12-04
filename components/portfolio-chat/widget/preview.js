@@ -9,6 +9,40 @@ const chatContent = document.querySelector("#chat-content");
 const messages = document.querySelector("#messages");
 const quotePreview = document.querySelector("#quote");
 const quoteText = document.querySelector("#quote-text");
+const welcomeHeading = welcome.querySelector("h2");
+const suggestions = [...welcome.querySelectorAll(".suggestions button")];
+const welcomeText = {
+  en: {
+    heading: "Ask me anything.",
+    label: "Suggested questions",
+    prompts: [
+      "What projects are featured here?",
+      "How does the owner approach their work?",
+      "Which project should I explore first?",
+      "Tell me about the portfolio owner",
+    ],
+  },
+  zh: {
+    heading: "想了解什么？",
+    label: "推荐问题",
+    prompts: [
+      "能推荐几个项目吗？",
+      "这份作品集的作者是怎么开展设计工作的？",
+      "推荐先看哪个项目？",
+      "介绍一下这份作品集的作者",
+    ],
+  },
+  ja: {
+    heading: "何について知りたいですか？",
+    label: "おすすめの質問",
+    prompts: [
+      "おすすめのプロジェクトをいくつか教えてください。",
+      "このポートフォリオの作成者はどのようにデザインに取り組んでいますか？",
+      "まずどのプロジェクトを見ればいいですか？",
+      "このポートフォリオの作成者について教えてください。",
+    ],
+  },
+};
 const embedded = window.parent !== window;
 const shownFollowUps = new Set();
 const serviceUnavailable = "The assistant is temporarily unavailable. Try again in a moment.";
@@ -20,6 +54,16 @@ let quote = null;
 let pending = null;
 let history = [];
 let followLatest = true;
+
+function setWelcomeLanguage(language) {
+  if (language !== "en" && language !== "zh" && language !== "ja") return;
+  const copy = welcomeText[language];
+  if (document.documentElement.lang === language) return;
+  document.documentElement.lang = language;
+  welcomeHeading.textContent = copy.heading;
+  welcome.setAttribute("aria-label", copy.label);
+  suggestions.forEach((button, index) => { button.querySelector("span").textContent = copy.prompts[index]; });
+}
 
 function currentPage() {
   if (!embedded) return;
@@ -307,7 +351,7 @@ chatContent.addEventListener("scroll", () => {
   if (chatContent.clientHeight) followLatest = chatContent.scrollHeight - chatContent.scrollTop - chatContent.clientHeight < 48;
 });
 document.querySelector("#remove-quote").addEventListener("click", () => { setQuote(null); input.focus(); });
-for (const suggestion of document.querySelectorAll(".suggestions button")) {
+for (const suggestion of suggestions) {
   suggestion.addEventListener("click", () => void ask(suggestion.textContent));
 }
 form.addEventListener("submit", event => { event.preventDefault(); void ask(input.value); });
@@ -327,6 +371,7 @@ if (embedded) {
     const data = event.data;
     if (data?.type === "portfolio-ai:layout") {
       body.dataset.layout = data.mobile ? "mobile" : "desktop";
+      setWelcomeLanguage(data.language);
       if (data.focus) document.querySelector(".panel").focus({ preventScroll: true });
       scrollToLatest();
     }

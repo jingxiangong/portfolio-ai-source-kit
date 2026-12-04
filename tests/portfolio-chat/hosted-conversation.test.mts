@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildKnowledgeCorpus, type KnowledgeSource } from "../../lib/knowledge/contract";
+import { prepareAnswer } from "../../lib/portfolio-chat/answer-engine";
+import { parsePageContext } from "../../lib/portfolio-chat/b2";
 import type { ChatMessage } from "../../lib/portfolio-chat/core";
 import { defaultPortfolioChatConfig } from "../../lib/portfolio-chat/engine-config";
 import { resolveContext } from "../../lib/portfolio-chat/retrieval";
@@ -67,6 +69,47 @@ test("a project named by a recommendation can be the subject of a follow-up", as
   assert.equal(ambiguous.clarification, true);
   assert.deepEqual(ambiguous.sources, []);
   assert.equal(resolveContext([first, assistant("Check the unreleased project."), latest], corpus).ambiguous, true);
+});
+
+test("Hosted owner suggestions use the approved biography with or without project context", async () => {
+  const biography = "Morgan Reed designs accessible interfaces for public museums.";
+  const fixture = await buildKnowledgeCorpus([
+    project("lantern", "Lantern", lanternTesting),
+    { access: "public", format: "rendered", page: { url: "/profile", title: "Morgan Reed", language: "en", kind: "page" },
+      sections: [{ title: "Morgan Reed", anchor: "bio", text: biography }] },
+    { access: "public", format: "rendered", page: { url: "/profile?lang=zh", title: "Morgan Reed", language: "zh", kind: "page" },
+      sections: [{ title: "Morgan Reed", anchor: "bio", text: "Morgan Reed 为公共博物馆设计易于使用的界面。" }] },
+    { access: "public", format: "rendered", page: { url: "/profile?lang=ja", title: "Morgan Reed", language: "ja", kind: "page" },
+      sections: [{ title: "Morgan Reed", anchor: "bio", text: "Morgan Reedは公共の博物館向けに使いやすいインターフェースを設計しています。" }] },
+  ], "hosted-owner", async () => {});
+  const ownerConfig = { ...config, ownerName: "Morgan Reed", profilePath: "/profile", retrievalMode: "hybrid" as const };
+  const page = parsePageContext({ pathname: "/work/lantern", lang: "en" }, fixture);
+
+  for (const content of ["Tell me about the portfolio owner", "Who is the portfolio owner?", "How does the owner approach their work?"]) {
+    const messages = [user(content)];
+    for (const currentPage of [null, page]) {
+      const prepared = await prepareAnswer({ corpus: fixture, messages, language: "en", config: ownerConfig, page: currentPage });
+      assert.equal(prepared.pack.intent, "PERSONAL_OVERVIEW", content);
+      assert.equal(prepared.answer, null);
+      assert.deepEqual(prepared.pack.entries.map(({ chunk }) => chunk.sourceUrl), ["/profile#bio"]);
+      const answer = await excerptReply(fixture, messages, "en", undefined, currentPage ?? undefined, undefined, ownerConfig);
+      assert.ok(answer.answer.includes(biography));
+      assert.deepEqual(answer.sources.map(source => source.url), ["/profile#bio"]);
+    }
+  }
+  for (const [language, introduction, approach] of [
+    ["zh", "介绍一下这份作品集的作者", "这份作品集的作者是怎么开展设计工作的？"],
+    ["ja", "このポートフォリオの作成者について教えてください。", "このポートフォリオの作成者はどのようにデザインに取り組んでいますか？"],
+  ] as const) {
+    for (const content of [introduction, approach]) {
+      const messages = [user(content)];
+      const prepared = await prepareAnswer({ corpus: fixture, messages, language, config: ownerConfig });
+      assert.equal(prepared.pack.intent, "PERSONAL_OVERVIEW", content);
+      assert.equal(prepared.answer, null);
+      const answer = await excerptReply(fixture, messages, language, undefined, undefined, undefined, ownerConfig);
+      assert.deepEqual(answer.sources.map(source => source.url), [`/profile?lang=${language}#bio`]);
+    }
+  }
 });
 
 test("verified source follow-ups check only the latest question against the approved source", () => {

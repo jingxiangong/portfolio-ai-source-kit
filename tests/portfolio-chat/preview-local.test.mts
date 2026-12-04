@@ -224,6 +224,16 @@ test("the embedded widget keeps a scrollable transcript and sends only recent co
   await panel.waitForSelector("#quote", { visible: true });
   assert.equal(await panel.$eval("#quote-text", quote => quote.textContent), research);
   assert.equal(await panel.$eval("#question", input => input === document.activeElement), true);
+  for (const [siteLanguage, frameLanguage, prompt] of [
+    ["zh-CN", "zh", "推荐先看哪个项目？"],
+    ["ja", "ja", "まずどのプロジェクトを見ればいいですか？"],
+    ["en", "en", "Which project should I explore first?"],
+  ]) {
+    await page.evaluate(language => { document.documentElement.lang = language; }, siteLanguage);
+    await panel.waitForFunction(language => document.documentElement.lang === language, {}, frameLanguage);
+    assert.ok((await panel.$$eval(".suggestions button", buttons => buttons.map(button => button.textContent?.trim()))).includes(prompt));
+  }
+  assert.equal(await panel.$eval("#quote-text", quote => quote.textContent), research);
   await page.setViewport({ width: 1280, height: 800 });
   const send = async (trigger = 'form button[type="submit"]') => {
     const replies = await panel.$$eval("#messages .assistant", nodes => nodes.length);
@@ -273,8 +283,9 @@ test("the embedded widget keeps a scrollable transcript and sends only recent co
   assert.equal(await panel.$eval(`${lastAnswer} .sources a`, link => link.getAttribute("href")), `${origin}/projects/lantern#research`);
   assert.equal(await panel.$(`${lastAnswer} .followups`), null);
 
-  await page.evaluate(() => history.pushState(null, "", "/projects/lantern"));
-  await ask("How was it tested in Norway?");
+  await page.evaluate(() => history.pushState(null, "", "/projects/lantern?lang=en"));
+  const scoped = await ask("How was it tested in Norway?");
+  assert.deepEqual(scoped.pageContext, { pathname: "/projects/lantern", lang: "en" });
   assert.match(await panel.$eval(`${lastAnswer} .answer`, reply => reply.textContent ?? ""), /does not provide enough information/iu);
   assert.equal(await panel.$(`${lastAnswer} .sources a`), null);
   await ask("Open the demo link");

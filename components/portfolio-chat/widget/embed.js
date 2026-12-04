@@ -76,7 +76,7 @@
   }
 
   function sendLayout(focus) {
-    if (!frame.hidden && ready) post({ type: "portfolio-ai:layout", mobile: mobile.matches, focus });
+    if (!frame.hidden && ready) post({ type: "portfolio-ai:layout", mobile: mobile.matches, focus, language: pageLanguage() });
   }
 
   function showPanel() {
@@ -125,15 +125,23 @@
     selectionAction.hidden = true;
   }
 
+  function pageLanguage() {
+    const raw = new URLSearchParams(location.search).get("lang") ?? document.documentElement.lang;
+    const language = raw.trim().toLowerCase().split("-")[0];
+    return language === "zh" || language === "ja" ? language : "en";
+  }
+
   function currentPage() {
     const pathname = location.pathname.replace(/\/$/u, "") || "/";
-    const lang = new URLSearchParams(location.search).get("lang");
-    const query = lang ? `?lang=${lang}` : "";
-    if ((!approved.has(location.pathname + query) && !approved.has(pathname + query)) ||
+    const requested = new URLSearchParams(location.search).get("lang");
+    const lang = pageLanguage();
+    // Some sites switch back to English with ?lang=en but publish the bare URL.
+    const queries = requested === null ? [""] : lang === "en" && requested === "en" ? ["?lang=en", ""] : [`?lang=${requested}`];
+    if (!queries.some(query => approved.has(location.pathname + query) || approved.has(pathname + query)) ||
         document.querySelector('[data-portfolio-access="protected"], input[type="password"]')) return;
     const robots = document.querySelectorAll('meta[name="robots" i], meta[name="googlebot" i], meta[name="portfolioai" i]');
     if (Array.from(robots).some(meta => /\b(?:noindex|none)\b/iu.test(meta.getAttribute("content") ?? ""))) return;
-    return { pathname, ...(lang ? { lang } : {}) };
+    return { pathname, ...(requested || lang !== "en" ? { lang } : {}) };
   }
 
   function positionSelectionAction(rect) {
@@ -194,6 +202,9 @@
   window.addEventListener("resize", hideSelection);
   selectionInput.addEventListener("change", hideSelection);
   mobile.addEventListener("change", () => { hideSelection(); resize(); sendLayout(false); });
+  new MutationObserver(() => { hideSelection(); sendLayout(false); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+  window.addEventListener("popstate", () => { hideSelection(); sendLayout(false); });
   viewport?.addEventListener("resize", resize);
   viewport?.addEventListener("scroll", resize);
 
