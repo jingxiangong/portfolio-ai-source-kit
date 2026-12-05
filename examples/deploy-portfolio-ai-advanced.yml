@@ -1,9 +1,15 @@
-# Copy to .github/workflows/ on the portfolio repository's default branch.
+# Install with the AI setup tool, or copy this file from the release ZIP.
 # Configuration and first deployment: docs/advanced-setup.md in the Source Kit.
 name: Deploy Portfolio AI Advanced
+run-name: ${{ inputs.setup_request && format('Portfolio AI setup {0}', inputs.setup_request) || 'Deploy Portfolio AI Advanced' }}
 
 on:
   workflow_dispatch:
+    inputs:
+      setup_request:
+        description: Optional request ID used by the local AI setup tool
+        type: string
+        required: false
   repository_dispatch:
     types: [vercel.deployment.promoted]
 
@@ -43,13 +49,29 @@ jobs:
         id: source
         shell: bash
         env:
-          SOURCE_REVISION: ${{ vars.PORTFOLIO_AI_SOURCE_REVISION || '6d941eac2537c98af99b746cb19597b54be31f0c' }}
+          SETUP_REQUEST: ${{ inputs.setup_request }}
+          BUNDLED_SOURCE_REVISION: '$Format:%H$'
+          SOURCE_REVISION: ${{ vars.PORTFOLIO_AI_SOURCE_REVISION }}
         run: |
+          if [[ -n "$SETUP_REQUEST" && ! "$SETUP_REQUEST" =~ ^[a-f0-9]{16,64}$ ]]; then
+            echo '::error::[PORTFOLIO_AI_SETUP_REQUEST] Supply a lowercase hexadecimal setup request ID.'
+            exit 1
+          fi
+          if [[ ! "$BUNDLED_SOURCE_REVISION" =~ ^[a-f0-9]{40}$ ]]; then
+            echo '::error::[PORTFOLIO_AI_SOURCE_REVISION] Install this workflow with the setup tool or copy it from the Source Kit release ZIP.'
+            exit 1
+          fi
+          SOURCE_REVISION="${SOURCE_REVISION:-$BUNDLED_SOURCE_REVISION}"
           if [[ ! "$SOURCE_REVISION" =~ ^[a-f0-9]{40}$ ]]; then
-            echo '::error::PORTFOLIO_AI_SOURCE_REVISION must be a verified full commit SHA from the canonical Source Kit.'
+            echo '::error::[PORTFOLIO_AI_SOURCE_REVISION] PORTFOLIO_AI_SOURCE_REVISION must be a verified full commit SHA from the canonical Source Kit.'
             exit 1
           fi
           printf 'revision=%s\n' "$SOURCE_REVISION" >> "$GITHUB_OUTPUT"
+          if [[ "$SOURCE_REVISION" == "$BUNDLED_SOURCE_REVISION" ]]; then
+            printf 'bundled=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'bundled=false\n' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Checkout pinned Source Kit
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -66,7 +88,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$(git -C source-kit rev-parse HEAD)" != "$SOURCE_REVISION" ]]; then
-            echo '::error::Checked-out Source Kit revision did not match the verified pin.'
+            echo '::error::[PORTFOLIO_AI_SOURCE_REVISION] Checked-out Source Kit revision did not match the verified pin.'
             exit 1
           fi
           mkdir deploy-source
@@ -78,8 +100,109 @@ jobs:
           node-version: 24
           package-manager-cache: false
 
+      - name: Check quota connection
+        # A user-selected revision can require a different quota schema.
+        if: github.event_name == 'workflow_dispatch' && env.PORTFOLIO_HOSTED_MODEL == '1' && steps.source.outputs.bundled == 'true'
+        shell: bash
+        env:
+          PORTFOLIO_AI_QUOTA_SUPABASE_URL: ${{ vars.PORTFOLIO_AI_QUOTA_SUPABASE_URL }}
+          PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY: ${{ secrets.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY }}
+        run: |
+          node --input-type=module <<'JS'
+          function fail(code, message) {
+            console.error(`::error::[PORTFOLIO_AI_${code}] ${message}`);
+            process.exit(1);
+          }
+          const origin = process.env.PORTFOLIO_AI_QUOTA_SUPABASE_URL?.trim() ?? '';
+          const key = process.env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY?.trim() ?? '';
+          if (!/^https:\/\/[a-z0-9]+(?:-[a-z0-9]+)*\.supabase\.co\/?$/u.test(origin)) {
+            fail('QUOTA_URL', 'Set PORTFOLIO_AI_QUOTA_SUPABASE_URL to the quota project’s HTTPS API URL.');
+          }
+          if (!/^(?:sb_secret_|eyJ)\S+$/u.test(key)) {
+            fail('QUOTA_KEY', 'Add the quota project’s server-side key as PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY.');
+          }
+
+          const url = new URL('/rest/v1/rpc/portfolio_ai_reserve_quota', origin);
+          // PostgREST runs GET in a read-only transaction. These arguments are rejected
+          // by the Kit's function before it can lock or update the quota ledger.
+          url.search = new URLSearchParams({
+            p_minute_limit: '0', p_daily_limit: '1', p_daily_budget_usd: '1', p_request_reservation_usd: '0.01',
+          }).toString();
+          const headers = { apikey: key, Accept: 'application/json' };
+          if (key.startsWith('eyJ')) headers.Authorization = `Bearer ${key}`;
+          let response;
+          try {
+            response = await fetch(url, { method: 'GET', headers, redirect: 'error', signal: AbortSignal.timeout(8000) });
+          } catch {
+            fail('QUOTA_UNAVAILABLE', 'Could not reach the quota API. Check the Supabase project URL and status.');
+          }
+          if (response.status === 401 || response.status === 403) {
+            fail('QUOTA_KEY', 'Supabase rejected the server-side quota key. Use a key from the configured quota project.');
+          }
+          const result = await response.json().catch(() => null);
+          if (response.status === 404 || result?.code === 'PGRST202') {
+            fail('QUOTA_SCHEMA', 'Supabase could not find the quota function. Check the project and apply the quota migrations.');
+          }
+          if (response.status !== 400 || result?.code !== 'P0001' || result?.message !== 'Invalid quota configuration') {
+            fail('QUOTA_RESPONSE', 'Supabase did not confirm the expected quota function. Check the quota schema and Data API.');
+          }
+          console.log('The quota API key and function passed the read-only check.');
+          JS
+
       - name: Install Vercel CLI
         run: npm install --global vercel@68.0.0
+
+      - name: Check Vercel assistant project
+        shell: bash
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TELEMETRY_DISABLED: "1"
+          HAS_AUTOMATION_BYPASS_SECRET: ${{ secrets.ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET != '' && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$VERCEL_TOKEN" ]]; then
+            echo '::error::[PORTFOLIO_AI_INPUT] Add VERCEL_TOKEN as a GitHub Actions secret.'
+            exit 1
+          fi
+          if [[ ! "$VERCEL_PROJECT_ID" =~ ^prj_[A-Za-z0-9]+$ || "$VERCEL_PROJECT_ID" == "$PORTFOLIO_VERCEL_PROJECT_ID" ]]; then
+            echo '::error::[PORTFOLIO_AI_STAGE_IDENTITY] Set ASSISTANT_VERCEL_PROJECT_ID to the separate Vercel assistant project.'
+            exit 1
+          fi
+          scope_query=''
+          if [[ "$VERCEL_ORG_ID" == team_* ]]; then
+            if [[ ! "$VERCEL_ORG_ID" =~ ^team_[A-Za-z0-9]+$ ]]; then
+              echo '::error::[PORTFOLIO_AI_STAGE_IDENTITY] Set ASSISTANT_VERCEL_ORG_ID to the Vercel Team ID.'
+              exit 1
+            fi
+            scope_query="?teamId=$VERCEL_ORG_ID"
+          fi
+          if ! project=$(vercel api "/v9/projects/$VERCEL_PROJECT_ID$scope_query" --raw 2>/dev/null); then
+            echo '::error::[PORTFOLIO_AI_STAGE_IDENTITY] Could not inspect the assistant project. Check the Vercel token and team settings.'
+            exit 1
+          fi
+          node -e '
+            let project;
+            try { project = JSON.parse(require("node:fs").readFileSync(0, "utf8")); } catch {}
+            if (project?.id !== process.env.VERCEL_PROJECT_ID) {
+              console.error("::error::[PORTFOLIO_AI_STAGE_IDENTITY] Vercel returned a different project. Check the selected assistant project ID.");
+              process.exit(1);
+            }
+            if (project.framework !== "nextjs") {
+              console.error("::error::[PORTFOLIO_AI_FRAMEWORK] In the Vercel assistant project, go to Settings > Build and Deployment, set Framework Preset to Next.js, save and rerun staging.");
+              process.exit(1);
+            }
+            // --prod --skip-domain leaves the candidate on its generated deployment URL.
+            const protectedScopes = ["all", "all_except_custom_domains", "prod_deployment_urls_and_all_previews"];
+            const protectedCandidate = [project.ssoProtection?.deploymentType, project.passwordProtection?.deploymentType]
+              .some(scope => protectedScopes.includes(scope));
+            // Leave standalone Trusted IP access to the check against the actual deployment.
+            if (process.env.HAS_AUTOMATION_BYPASS_SECRET === "false" && protectedCandidate &&
+                project.trustedIps?.protectionMode !== "exclusive") {
+              console.error("::error::[PORTFOLIO_AI_STAGE_PROTECTION] Vercel protects the generated deployment URL. Add ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET for this assistant project before staging.");
+              process.exit(1);
+            }
+            console.log("The assistant project uses the Next.js framework preset.");
+          ' <<< "$project"
 
       - name: Deploy staged production candidate
         id: deploy
@@ -87,6 +210,7 @@ jobs:
         shell: bash
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          PORTFOLIO_AI_SOURCE_REVISION: ${{ steps.source.outputs.revision }}
           PORTFOLIO_SOURCE_PATHS: ${{ vars.PORTFOLIO_SOURCE_PATHS }}
           PORTFOLIO_SOURCE_EXCLUDE_PATHS: ${{ vars.PORTFOLIO_SOURCE_EXCLUDE_PATHS }}
           PORTFOLIO_AI_TIMING: ${{ vars.PORTFOLIO_AI_TIMING || '0' }}
@@ -95,7 +219,7 @@ jobs:
           QWEN_API_KEY: ${{ secrets.QWEN_API_KEY }}
           QWEN_BASE_URL: ${{ vars.QWEN_BASE_URL }}
           QWEN_MODEL: ${{ vars.QWEN_MODEL }}
-          QWEN_JSON_MODE: ${{ vars.QWEN_JSON_MODE || 'object' }}
+          QWEN_JSON_MODE: ${{ vars.QWEN_JSON_MODE }}
           QWEN_ENABLE_THINKING: ${{ vars.QWEN_ENABLE_THINKING }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
@@ -111,6 +235,27 @@ jobs:
         run: |
           set -euo pipefail
 
+          if [[ "$PORTFOLIO_HOSTED_MODEL" == 1 && "${PORTFOLIO_AI_PROVIDER:-qwen}" == qwen ]]; then
+            qwen_singapore_url='https://dashscope-intl.aliyuncs.com/compatible-mode/v1'
+            qwen_flash_model='qwen3.7-flash'
+            export PORTFOLIO_AI_PROVIDER=qwen
+            export QWEN_BASE_URL="${QWEN_BASE_URL:-$qwen_singapore_url}"
+            export QWEN_MODEL="${QWEN_MODEL:-$qwen_flash_model}"
+            export QWEN_JSON_MODE="${QWEN_JSON_MODE:-object}"
+
+            # Apply the reservation defaults only to Singapore Qwen Flash with thinking off.
+            if [[ "${QWEN_BASE_URL%/}" == "$qwen_singapore_url" && "$QWEN_MODEL" == "$qwen_flash_model" &&
+              ( -z "$QWEN_ENABLE_THINKING" || "$QWEN_ENABLE_THINKING" == false ) ]]; then
+              export QWEN_ENABLE_THINKING=false
+              export PORTFOLIO_AI_QUOTA_PER_MINUTE="${PORTFOLIO_AI_QUOTA_PER_MINUTE:-3}"
+              export PORTFOLIO_AI_QUOTA_PER_DAY="${PORTFOLIO_AI_QUOTA_PER_DAY:-15}"
+              export PORTFOLIO_AI_DAILY_BUDGET_USD="${PORTFOLIO_AI_DAILY_BUDGET_USD:-0.50}"
+              # Round up from the highest published Singapore tier ($0.20 input / $0.80 output per 1M tokens).
+              export PORTFOLIO_AI_INPUT_USD_PER_MILLION="${PORTFOLIO_AI_INPUT_USD_PER_MILLION:-0.25}"
+              export PORTFOLIO_AI_OUTPUT_USD_PER_MILLION="${PORTFOLIO_AI_OUTPUT_USD_PER_MILLION:-1}"
+            fi
+          fi
+
           # Reuse the quota connection only when both features are on and the logging pair is unset.
           if [[ "$PORTFOLIO_HOSTED_MODEL" == 1 && "$PORTFOLIO_HOSTED_QUESTION_LOG" == 1 &&
             -z "$PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_URL" && -z "$PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_SECRET_KEY" ]]; then
@@ -123,7 +268,7 @@ jobs:
           const env = process.env;
           function check(name, valid) {
             if (valid) return;
-            console.error(`::error::Set a valid ${name} in the portfolio repository's Actions Variables or Secrets.`);
+            console.error(`::error::[PORTFOLIO_AI_INPUT] Set a valid ${name} in the portfolio repository's Actions Variables or Secrets.`);
             process.exit(1);
           }
           function supabase(url, key) {
@@ -151,6 +296,7 @@ jobs:
               check("QWEN_BASE_URL", url?.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash &&
                 /\/compatible-mode\/v1\/?$/u.test(url.pathname) && !/(?:^|[.-])(?:coding|token-plan)(?:[.-]|$)/iu.test(url.hostname));
               check("QWEN_API_KEY", !env.QWEN_API_KEY.trim().startsWith("sk-sp-"));
+              check("QWEN_MODEL", env.QWEN_MODEL?.trim());
               check("QWEN_JSON_MODE", ["schema", "object"].includes(env.QWEN_JSON_MODE));
               check("QWEN_ENABLE_THINKING", ["", "true", "false"].includes(env.QWEN_ENABLE_THINKING));
             }
@@ -172,7 +318,7 @@ jobs:
           JS
 
           # Build and runtime get the same public source settings. Only runtime gets feature credentials.
-          public=(PORTFOLIO_SITE_ORIGIN PORTFOLIO_RETRIEVAL_MODE)
+          public=(PORTFOLIO_SITE_ORIGIN PORTFOLIO_RETRIEVAL_MODE PORTFOLIO_AI_SOURCE_REVISION)
           for name in PORTFOLIO_SOURCE_PATHS PORTFOLIO_SOURCE_EXCLUDE_PATHS; do
             if [[ -n "${!name}" ]]; then public+=("$name"); fi
           done
@@ -183,10 +329,8 @@ jobs:
               PORTFOLIO_AI_INPUT_USD_PER_MILLION PORTFOLIO_AI_OUTPUT_USD_PER_MILLION)
             case "$PORTFOLIO_AI_PROVIDER" in
               qwen)
-                runtime+=(QWEN_API_KEY QWEN_BASE_URL QWEN_JSON_MODE)
-                for name in QWEN_MODEL QWEN_ENABLE_THINKING; do
-                  if [[ -n "${!name}" ]]; then runtime+=("$name"); fi
-                done
+                runtime+=(QWEN_API_KEY QWEN_BASE_URL QWEN_MODEL QWEN_JSON_MODE)
+                if [[ -n "$QWEN_ENABLE_THINKING" ]]; then runtime+=(QWEN_ENABLE_THINKING); fi
                 ;;
               openai) runtime+=(OPENAI_API_KEY);;
               gateway) runtime+=(AI_GATEWAY_API_KEY);;
@@ -201,35 +345,90 @@ jobs:
           for name in "${public[@]}"; do args+=(--build-env "$name" --env "$name"); done
           for name in "${runtime[@]}"; do args+=(--env "$name"); done
 
-          url=$(vercel "${args[@]}")
+          if ! url=$(vercel "${args[@]}"); then
+            echo '::error::[PORTFOLIO_AI_VERCEL_DEPLOY] Staging failed. Check the token, assistant project and Vercel build summary.'
+            exit 1
+          fi
           if [[ ! "$url" =~ ^https://[a-z0-9][a-z0-9-]*[.]vercel[.]app$ ]]; then
-            echo '::error::Vercel CLI returned an unexpected candidate deployment URL.'
+            echo '::error::[PORTFOLIO_AI_STAGE_IDENTITY] Vercel CLI returned an unexpected candidate deployment URL.'
             exit 1
           fi
           printf 'url=%s\n' "$url" >> "$GITHUB_OUTPUT"
+          printf 'Source Kit revision: `%s`\n' "$PORTFOLIO_AI_SOURCE_REVISION" >> "$GITHUB_STEP_SUMMARY"
           printf 'Staged assistant: %s/setup\n' "$url" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check staged assistant
+        id: staged
         shell: bash
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TELEMETRY_DISABLED: "1"
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
           ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET }}
         run: |
           set -euo pipefail
+          if [[ ! "$DEPLOYMENT_URL" =~ ^https://[a-z0-9][a-z0-9-]*[.]vercel[.]app$ ]]; then
+            echo '::error::[PORTFOLIO_AI_STAGE_IDENTITY] Vercel did not provide a valid staged assistant URL.'
+            exit 1
+          fi
+          scope_query=''
+          if [[ "$VERCEL_ORG_ID" == team_* ]]; then
+            if [[ ! "$VERCEL_ORG_ID" =~ ^team_[A-Za-z0-9]+$ ]]; then
+              echo '::error::[PORTFOLIO_AI_STAGE_IDENTITY] Set ASSISTANT_VERCEL_ORG_ID to the Vercel Team ID.'
+              exit 1
+            fi
+            scope_query="?teamId=$VERCEL_ORG_ID"
+          fi
+          if ! candidate=$(vercel api "/v13/deployments/${DEPLOYMENT_URL#https://}$scope_query" --raw 2>/dev/null); then
+            echo '::error::[PORTFOLIO_AI_STAGE_IDENTITY] Could not inspect the candidate. Check the token and the assistant project’s team.'
+            exit 1
+          fi
+          deployment_id=$(node -e '
+            let deployment;
+            try { deployment = JSON.parse(require("node:fs").readFileSync(0, "utf8")); } catch {}
+            if (deployment?.url !== new URL(process.env.DEPLOYMENT_URL).hostname ||
+                deployment?.projectId !== process.env.VERCEL_PROJECT_ID ||
+                deployment?.readyState !== "READY" || deployment?.target !== "production" ||
+                !/^dpl_[a-z0-9]+$/iu.test(deployment?.id ?? "")) {
+              console.error("::error::[PORTFOLIO_AI_STAGE_IDENTITY] Vercel did not return the ready staged deployment for this assistant project.");
+              process.exit(1);
+            }
+            console.log(deployment.id);
+          ' <<< "$candidate")
+
           page=$(mktemp)
           trap 'rm -f -- "$page"' EXIT
-          args=(--silent --fail --max-time 20 --retry 2 --proto '=https' --output "$page")
+          args=(--silent --max-time 20 --retry 2 --proto '=https' --output "$page" --write-out '%{http_code}')
           if [[ -n "$ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET" ]]; then
+            if [[ ! "$ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET" =~ ^[[:graph:]]+$ ]]; then
+              echo '::error::[PORTFOLIO_AI_STAGE_PROTECTION] Check the format of ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET.'
+              exit 1
+            fi
             args+=(--header @-)
           fi
-          if ! curl --disable "${args[@]}" -- "$DEPLOYMENT_URL/setup" < <(
+          if ! status=$(curl --disable "${args[@]}" -- "$DEPLOYMENT_URL/setup" < <(
             if [[ -n "$ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET" ]]; then
               printf 'x-vercel-protection-bypass: %s\n' "$ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET"
             fi
-          ); then
-            echo '::error::Could not read the staged /setup page. Check deployment status and protection settings.'
+          )); then
+            echo '::error::[PORTFOLIO_AI_STAGE_UNAVAILABLE] Could not connect to the staged assistant.'
             exit 1
           fi
+          case "$status" in
+            200) ;;
+            30[1278]|401|403)
+              echo '::error::[PORTFOLIO_AI_STAGE_PROTECTION] Vercel blocked the setup check. Configure ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET for this assistant project.'
+              exit 1
+              ;;
+            503)
+              echo '::error::[PORTFOLIO_AI_STAGE_SNAPSHOT] The staged assistant is unavailable. Review the portfolio URL, source settings and capture build log.'
+              exit 1
+              ;;
+            *)
+              echo '::error::[PORTFOLIO_AI_STAGE_UNAVAILABLE] The staged /setup page returned an unexpected response.'
+              exit 1
+              ;;
+          esac
 
           model=Off
           if [[ "$PORTFOLIO_HOSTED_MODEL" == 1 ]]; then model=Configured; fi
@@ -242,13 +441,25 @@ jobs:
             model_check="<dt>Model</dt><dd>$model</dd>"
           fi
           origin=$(node -p 'new URL(process.env.PORTFOLIO_SITE_ORIGIN).origin')
-          if ! grep -Fq 'Your assistant is ready' "$page" ||
-            ! grep -Fq "href=\"$origin\"" "$page" ||
-            ! grep -Fq "$retrieval_check" "$page" ||
-            ! grep -Fq "$model_check" "$page"; then
-            echo '::error::Staged /setup did not report the expected site, retrieval mode and model configuration.'
+          if ! grep -Fq 'Your assistant is ready' "$page"; then
+            echo '::error::[PORTFOLIO_AI_STAGE_SNAPSHOT] Staged /setup did not report a ready assistant. Review the source capture build.'
             exit 1
           fi
+          if ! grep -Fq "href=\"$origin\"" "$page"; then
+            echo '::error::[PORTFOLIO_AI_STAGE_CONFIGURATION] Staged /setup did not report the expected portfolio. Check PORTFOLIO_SITE_ORIGIN.'
+            exit 1
+          fi
+          if ! grep -Fq "$retrieval_check" "$page"; then
+            echo '::error::[PORTFOLIO_AI_STAGE_CONFIGURATION] Staged /setup did not report the expected search mode. Check PORTFOLIO_RETRIEVAL_MODE.'
+            exit 1
+          fi
+          if ! grep -Fq "$model_check" "$page"; then
+            echo '::error::[PORTFOLIO_AI_STAGE_CONFIGURATION] Staged /setup did not report the expected model status. Check model and quota settings.'
+            exit 1
+          fi
+          printf 'deployment_id=%s\n' "$deployment_id" >> "$GITHUB_OUTPUT"
+          printf 'PORTFOLIO_AI_STAGED_URL=%s\n' "$DEPLOYMENT_URL"
+          printf 'PORTFOLIO_AI_STAGED_DEPLOYMENT_ID=%s\n' "$deployment_id"
           echo 'Staged /setup passed its configuration check.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Promote verified refresh
@@ -259,10 +470,11 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_TELEMETRY_DISABLED: "1"
           DEPLOYMENT_URL: ${{ steps.deploy.outputs.url }}
+          VERIFIED_DEPLOYMENT_ID: ${{ steps.staged.outputs.deployment_id }}
         run: |
           set -euo pipefail
-          if [[ ! "$DEPLOYMENT_URL" =~ ^https://[a-z0-9][a-z0-9-]*[.]vercel[.]app$ ]]; then
-            echo '::error::Vercel promotion requires the verified staged deployment URL.'
+          if [[ ! "$DEPLOYMENT_URL" =~ ^https://[a-z0-9][a-z0-9-]*[.]vercel[.]app$ || ! "$VERIFIED_DEPLOYMENT_ID" =~ ^dpl_[A-Za-z0-9]+$ ]]; then
+            echo '::error::Vercel promotion requires a verified staged deployment.'
             exit 1
           fi
 
@@ -279,21 +491,7 @@ jobs:
             project_query+="&teamId=$VERCEL_ORG_ID"
           fi
 
-          candidate=$(vercel api "/v13/deployments/${DEPLOYMENT_URL#https://}$scope_query" --raw)
-          deployment_id=$(node -e '
-            let deployment;
-            try { deployment = JSON.parse(require("node:fs").readFileSync(0, "utf8")); } catch {}
-            if (deployment?.url !== new URL(process.env.DEPLOYMENT_URL).hostname ||
-                deployment?.projectId !== process.env.VERCEL_PROJECT_ID ||
-                deployment?.readyState !== "READY" || deployment?.target !== "production" ||
-                !/^dpl_[a-z0-9]+$/iu.test(deployment?.id ?? "")) {
-              console.error("::error::Vercel did not return the ready staged deployment for this assistant project.");
-              process.exit(1);
-            }
-            console.log(deployment.id);
-          ' <<< "$candidate")
-
-          vercel api "/v10/projects/$VERCEL_PROJECT_ID/promote/$deployment_id$scope_query" --method POST --silent
+          vercel api "/v10/projects/$VERCEL_PROJECT_ID/promote/$VERIFIED_DEPLOYMENT_ID$scope_query" --method POST --silent
 
           for ((attempt = 0; attempt < 60; attempt++)); do
             project=$(vercel api "/v9/projects/$VERCEL_PROJECT_ID$project_query" --raw)
@@ -311,7 +509,7 @@ jobs:
               else if (["succeeded", "skipped"].includes(request.jobStatus) &&
                        project.targets?.production?.id === deploymentId) console.log("promoted");
               else console.log("waiting");
-            ' "$deployment_id" <<< "$project")
+            ' "$VERIFIED_DEPLOYMENT_ID" <<< "$project")
             case "$status" in
               promoted)
                 printf 'Promoted verified refresh: %s\n' "$DEPLOYMENT_URL" >> "$GITHUB_STEP_SUMMARY"

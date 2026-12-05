@@ -25,9 +25,11 @@ const next = "node_modules/next/dist/bin/next";
 const preload = join(root, "tests/fixtures/mock-atlas.cjs").replaceAll("\\", "/");
 const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   !/^(?:PORTFOLIO_|QWEN_|SUPABASE_|OPENAI_|AI_GATEWAY_|VERCEL(?:_|$)|NEXT_PUBLIC_|POSTHOG_|NODE_OPTIONS$|NODE_ENV$|TEST_ATLAS_)/iu.test(key)));
+const sourceRevision = "a".repeat(40);
 const env = {
   ...inherited,
   PORTFOLIO_SITE_ORIGIN: origin, PORTFOLIO_AI_DEPLOYMENT: "production", NEXT_TELEMETRY_DISABLED: "1",
+  PORTFOLIO_AI_SOURCE_REVISION: sourceRevision,
   PORTFOLIO_SOURCE_PATHS: "/work/lantern,/work/spruce,/work/haven,/work/vale",
   QWEN_BASE_URL: "https://atlas-model.invalid/v1", QWEN_MODEL: "qwen3.7-flash", QWEN_API_KEY: "fixture-only",
   PORTFOLIO_AI_QUOTA_SUPABASE_URL: "https://fixture.supabase.co", PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY: "sb_secret_atlas_fixture",
@@ -248,12 +250,11 @@ async function verifySetupModel(base: string, calls: () => Promise<string[]>,
   const before = await calls();
   const [page, aiSetup] = await Promise.all([readSetupPage(base), readSetupPage(base, "/setup/ai-answers")]);
   assert.ok(page.includes(`data-model-status="${expected}"`), `Setup should report model status ${expected}`);
-  for (const step of ["Connect an AI model", "Configure usage limits", "Test and enable"]) {
-    assert.ok(aiSetup.includes(step), `AI setup should explain how to ${step.toLowerCase()}`);
-  }
   assert.match(aiSetup, /href="\/setup\/usage-controls"/u);
   assert.match(aiSetup, /content-based answers/iu);
-  assert.ok(aiSetup.includes('href="https://github.com/vincentlow02/portfolio-ai-source-kit/blob/main/docs/advanced-setup.md#generated-answers"'));
+  const guide = `https://github.com/vincentlow02/portfolio-ai-source-kit/blob/${sourceRevision}/docs/advanced-setup.md`;
+  assert.ok(aiSetup.includes(`href="${guide}#generated-answers"`));
+  assert.ok(aiSetup.includes(`href="${guide}#stage-and-verify-the-first-deployment"`));
   assert.doesNotMatch(page, /qwen3\.7-flash/u);
   if (expected === "configured") {
     assert.match(page, /<dd>AI-generated Answers<[^>]+>LLM Generation</u);
@@ -261,11 +262,17 @@ async function verifySetupModel(base: string, calls: () => Promise<string[]>,
     assert.doesNotMatch(page, /No model API (?:costs|key required)/u);
     assert.match(aiSetup, /Qwen/u);
     assert.match(aiSetup, /qwen3\.7-flash/u);
+    assert.ok(aiSetup.includes(`href="${guide}#maintain-an-existing-installation"`));
   } else {
     assert.match(page, /<dd>Content-based Answers<[^>]+>Extractive Answers</u);
     assert.match(page, /No model API costs/u);
     assert.match(page, /No model API key required/u);
     assert.doesNotMatch(aiSetup, /qwen3\.7-flash/u);
+    assert.ok(aiSetup.includes(`href="${guide}#qwen-quick-start"`));
+    assert.ok(aiSetup.includes(`href="${guide}#use-codex-or-chatgpt"`));
+    for (const step of ["Add the deployment workflow", "Connect Qwen and Supabase", "Verify a staged deployment"]) {
+      assert.ok(aiSetup.includes(step), `AI setup should explain how to ${step.toLowerCase()}`);
+    }
   }
   assert.deepEqual(await calls(), before, "Setup must not call a provider, reserve quota, or write usage");
   return page;

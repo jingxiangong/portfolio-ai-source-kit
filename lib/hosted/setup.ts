@@ -18,8 +18,6 @@ type SetupStatus = {
 const repository = "https://github.com/vincentlow02/portfolio-ai-source-kit";
 const docs = `${repository}/blob/main/docs`;
 const searchGuide = `${docs}/integration.md#hosting-limits-and-retrieval`;
-const modelGuide = `${docs}/advanced-setup.md#generated-answers`;
-const verifyGuide = `${docs}/advanced-setup.md#stage-and-verify-the-first-deployment`;
 const quotaGuide = `${docs}/security.md#protect-requests-and-model-spending`;
 const loggingGuide = `${docs}/advanced-setup.md#question-logging`;
 const providerNames: Record<string, string> = { qwen: "Qwen", openai: "OpenAI", gateway: "Vercel AI Gateway" };
@@ -391,28 +389,38 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic) {
         </section>`;
     case "ai-answers": {
       const model = status.modelStatus === "configured" ? status.modelDetails : undefined;
+      const sourceRevision = process.env.PORTFOLIO_AI_SOURCE_REVISION ?? "";
+      const modelRef = /^[a-f0-9]{40}$/u.test(sourceRevision) ? sourceRevision : "v1.2.9";
+      const guide = `${repository}/blob/${modelRef}/docs/advanced-setup.md`;
       return `
         <section class="detail-copy" aria-labelledby="ai-steps-title">
-          <h2 id="ai-steps-title">Set up your AI model<span class="technical-label">LLM Generation</span></h2>
+          <h2 id="ai-steps-title">${model ? "Manage AI answers" : "Set up AI answers with Qwen"}</h2>
           <p>${answerPresentation[status.modelStatus].costStatus}</p>
-          ${model ? `<p>Configured model: <strong>${escapeHtml(providerNames[model.provider] ?? model.provider)}</strong> · <code>${escapeHtml(model.name)}</code></p>` : ""}
+          ${model ? `
+          <p>Configured model <strong>${escapeHtml(providerNames[model.provider] ?? model.provider)}</strong> · <code>${escapeHtml(model.name)}</code></p>
+          <p><a href="${guide}#maintain-an-existing-installation">Update model settings or rotate keys</a> · <a href="${guide}#stage-and-verify-the-first-deployment">Verify your deployment</a> · <a href="${setupPath("usage-controls")}">View usage controls</a></p>` : `
+          <p>Use Codex or the setup tool to find your projects, configure Qwen with starter usage limits, and verify a staged deployment.</p>
+          <div class="actions">
+            <a class="button primary" href="${guide}#qwen-quick-start">Start Qwen setup</a>
+            <a class="button" href="${guide}#use-codex-or-chatgpt">Set up with Codex</a>
+          </div>
           <ol class="steps">
             <li>
-              <strong>Connect an AI model</strong>
-              <p>Choose Qwen, OpenAI, or Vercel AI Gateway and save your API key in GitHub Actions Secrets.</p>
-              <p><a href="${modelGuide}">${model ? "Change your model" : "Choose a provider and connect your model"}</a></p>
+              <strong>Add the deployment workflow</strong>
+              <p>Install the workflow in the GitHub repository you use to deploy the assistant.</p>
             </li>
             <li>
-              <strong>Configure usage limits</strong>
-              <p>Set request and usage limits before enabling AI answers for visitors.</p>
+              <strong>Connect Qwen and Supabase</strong>
+              <p>Save model and quota keys in GitHub Actions Secrets. The setup tool saves public settings and starter usage limits.</p>
               <p><a href="${setupPath("usage-controls")}">View usage controls</a></p>
             </li>
             <li>
-              <strong>Test and enable</strong>
-              <p>On a test deployment, verify that AI answers work and link to the right sources before publishing.</p>
-              <p><a href="${verifyGuide}">Open the deployment and testing guide</a></p>
+              <strong>Verify a staged deployment</strong>
+              <p>Check the model settings, then verify an answer and its source before publishing.</p>
+              <p><a href="${guide}#stage-and-verify-the-first-deployment">Open the deployment and testing guide</a></p>
             </li>
-          </ol>
+          </ol>`}
+          <p><a href="${guide}#generated-answers">Other models and advanced settings</a></p>
           <p>When AI generation is unavailable or its configured quota is exhausted, the assistant can fall back to content-based answers with quotes from your portfolio.</p>
         </section>`;
     }

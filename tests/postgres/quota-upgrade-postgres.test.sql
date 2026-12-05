@@ -24,7 +24,7 @@ values ('2020-01-10', '2020-01-10 12:00:00+00', 2, 8, 0.240000);
 create temporary table legacy_snapshot as
 select events.oid as events_oid, quota.oid as quota_oid, reserve.oid as reserve_oid,
        events.relowner as events_owner, quota.relowner as quota_owner, reserve.proowner as reserve_owner,
-       events.relacl::text as events_acl, quota.relacl::text as quota_acl, reserve.proacl::text as reserve_acl,
+       events.relacl as events_acl, quota.relacl as quota_acl, reserve.proacl as reserve_acl,
        'public.vincent_ai_events_created_at_idx'::regclass::oid as events_index_oid,
        (select oid from pg_constraint where conrelid = events.oid and contype = 'p') as events_pk_oid,
        (select oid from pg_constraint where conrelid = quota.oid and contype = 'p') as quota_pk_oid,
@@ -35,6 +35,12 @@ from pg_class events, pg_class quota, pg_proc reserve
 where events.oid = 'public.vincent_ai_events'::regclass
   and quota.oid = 'public.vincent_ai_quota'::regclass
   and reserve.oid = 'public.vincent_ai_reserve_quota(integer,integer,numeric,numeric)'::regprocedure;
+
+-- Reapplying the grants migration can reorder ACL entries without changing privileges.
+create function pg_temp.sorted_acl(entries aclitem[]) returns text[]
+language sql immutable strict as $$
+  select array(select entry::text from unnest(entries) as acl(entry) order by entry::text)
+$$;
 
 -- A conflicting RPC must abort the entire upgrade, including either table rename.
 create function public.portfolio_ai_reserve_quota(integer, integer, numeric, numeric)
@@ -56,7 +62,11 @@ do $$ begin
 end $$;
 drop function public.portfolio_ai_reserve_quota(integer, integer, numeric, numeric);
 
+\if :{?quota_upgrade_sql}
+\i :quota_upgrade_sql
+\else
 \ir ../../supabase/migrations/202611300001_portfolio_ai_analytics_rename.sql
+\endif
 \ir ../../supabase/migrations/202611300001_portfolio_ai_analytics_rename.sql
 
 do $$ begin
@@ -72,9 +82,9 @@ do $$ begin
     join pg_proc reserve on reserve.oid = expected.reserve_oid
       and reserve.oid = 'public.portfolio_ai_reserve_quota(integer,integer,numeric,numeric)'::regprocedure
     where events.relowner = expected.events_owner and quota.relowner = expected.quota_owner and reserve.proowner = expected.reserve_owner
-      and events.relacl::text is not distinct from expected.events_acl
-      and quota.relacl::text is not distinct from expected.quota_acl
-      and reserve.proacl::text is not distinct from expected.reserve_acl
+      and pg_temp.sorted_acl(events.relacl) is not distinct from pg_temp.sorted_acl(expected.events_acl)
+      and pg_temp.sorted_acl(quota.relacl) is not distinct from pg_temp.sorted_acl(expected.quota_acl)
+      and pg_temp.sorted_acl(reserve.proacl) is not distinct from pg_temp.sorted_acl(expected.reserve_acl)
       and events.relrowsecurity and quota.relrowsecurity and reserve.prosecdef and 'search_path=""' = any(reserve.proconfig)
       and 'public.portfolio_ai_events_created_at_idx'::regclass::oid = expected.events_index_oid
       and exists (select 1 from pg_constraint where oid = expected.events_pk_oid and conname = 'portfolio_ai_events_pkey')
