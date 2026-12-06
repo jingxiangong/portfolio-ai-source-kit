@@ -1,8 +1,6 @@
 import "server-only";
 
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { loadPortfolioCorpus } from "../portfolio-knowledge";
+import { loadNextPortfolioCorpus } from "../portfolio-knowledge";
 import { b2PublicCorpus, parsePageContext } from "./b2";
 import type { PortfolioChatConfig } from "./engine-config";
 import { isLocalDevRequest } from "./local-access";
@@ -36,7 +34,8 @@ export function createPortfolioClickHandler(config: PortfolioChatConfig) {
           typeof projectId !== "string" || typeof url !== "string" || url.length > 500) {
         return new Response(null, { status: 400 });
       }
-      const corpus = b2PublicCorpus(await loadPortfolioCorpus(), (await readFile(path.join(process.cwd(), ".next", "BUILD_ID"), "utf8")).trim(), config);
+      const { corpus: publishedCorpus, buildId } = await loadNextPortfolioCorpus();
+      const corpus = b2PublicCorpus(publishedCorpus, buildId, config);
       const page = parsePageContext(pageContext, corpus, config);
       const projects = corpus.caseStudies.filter(project => project.projectId === projectId);
       if (!projects.length) return new Response(null, { status: 400 });

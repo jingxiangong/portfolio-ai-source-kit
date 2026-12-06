@@ -56,3 +56,9 @@ export async function loadPortfolioCorpus(): Promise<PortfolioCorpus> {
   const file = path.join(process.cwd(), ".portfolio-knowledge", "corpus.json");
   return parsePortfolioCorpus(JSON.parse(await readFile(file, "utf8")));
 }
+
+export async function loadNextPortfolioCorpus() {
+  const corpus = await loadPortfolioCorpus();
+  const buildId = (await readFile(path.join(process.cwd(), ".next", "BUILD_ID"), "utf8")).trim();
+  return { corpus, buildId };
+}

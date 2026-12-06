@@ -22,15 +22,7 @@ const limits = Object.keys(defaults);
 const configuration = [
   "ASSISTANT_VERCEL_ORG_ID", "ASSISTANT_VERCEL_PROJECT_ID", "PORTFOLIO_SITE_ORIGIN", quotaUrl,
 ];
-const maintenance = [
-  providerName, "PORTFOLIO_AI_MODEL", "QWEN_BASE_URL", "QWEN_MODEL", "QWEN_JSON_MODE", "QWEN_ENABLE_THINKING",
-  "PORTFOLIO_AI_TIMING", "PORTFOLIO_AI_SOURCE_REVISION", ...limits,
-];
 const credentialPattern = /(?:sk-(?:sp-)?|sb_secret_|sb_publishable_|gh[pousr]_|github_pat_)[a-z0-9_-]{16,}/iu;
-export const configNames = new Set([
-  ...configuration, ...maintenance, modelFlag, autoPromoteFlag, loggingFlag, loggingUrl,
-  "PORTFOLIO_VERCEL_PROJECT_ID", "PORTFOLIO_RETRIEVAL_MODE",
-]);
 
 const flag = value => value === "0" || value === "1";
 const positive = value => typeof value === "string" && value.trim() && Number.isFinite(Number(value)) && Number(value) > 0;
@@ -48,7 +40,7 @@ function compatibleQwenUrl(value) {
     /\/compatible-mode\/v1\/?$/u.test(url.pathname) && !/(?:^|[.-])(?:coding|token-plan)(?:[.-]|$)/iu.test(url.hostname);
 }
 
-const validators = {
+const maintenanceValidators = {
   [providerName]: value => Object.hasOwn(providerKeys, value),
   PORTFOLIO_AI_MODEL: value => /^[a-z0-9][a-z0-9._/:-]{0,127}$/iu.test(value),
   QWEN_BASE_URL: compatibleQwenUrl,
@@ -64,6 +56,11 @@ const validators = {
   PORTFOLIO_AI_OUTPUT_USD_PER_MILLION: positive,
 };
 
+export const configNames = new Set([
+  ...configuration, ...Object.keys(maintenanceValidators), modelFlag, autoPromoteFlag, loggingFlag, loggingUrl,
+  "PORTFOLIO_VERCEL_PROJECT_ID", "PORTFOLIO_RETRIEVAL_MODE",
+]);
+
 const targetHints = {
   ASSISTANT_VERCEL_ORG_ID: "Use a linked assistant checkout or provide its team with --vercel-team.",
   ASSISTANT_VERCEL_PROJECT_ID: "Use a linked assistant checkout or provide its project with --vercel-project.",
@@ -76,11 +73,11 @@ export function maintenanceSettings(entries = []) {
   for (const entry of entries) {
     const boundary = entry.indexOf("=");
     const name = entry.slice(0, boundary);
-    if (boundary < 1 || !maintenance.includes(name) || changes.has(name)) {
+    if (boundary < 1 || !Object.hasOwn(maintenanceValidators, name) || changes.has(name)) {
       throw new Error("Each --set takes a supported model variable as NAME=value, once per setting. See --help.");
     }
     const value = entry.slice(boundary + 1);
-    if (value.trim() !== value || credentialPattern.test(value) || !validators[name](value)) {
+    if (value.trim() !== value || credentialPattern.test(value) || !maintenanceValidators[name](value)) {
       throw new Error("Enter a valid public value for " + name + ".");
     }
     changes.set(name, value);
@@ -88,7 +85,7 @@ export function maintenanceSettings(entries = []) {
   return changes;
 }
 
-function inspect(target, values, secrets, requireModelFlag) {
+function inspect(target, values, secrets) {
   const issues = [];
   const requiredSecrets = ["VERCEL_TOKEN"];
   const check = (name, valid) => {
@@ -112,32 +109,33 @@ function inspect(target, values, secrets, requireModelFlag) {
   if (target.portfolioOrigin && target.portfolioOrigin !== origin(read("PORTFOLIO_SITE_ORIGIN"))) {
     issues.push("The saved website differs from the selected portfolio origin. Review the website in GitHub.");
   }
-  if (requireModelFlag || read(modelFlag)) check(modelFlag, flag(read(modelFlag)));
+  check(modelFlag, flag(read(modelFlag)));
   if (read(loggingFlag)) check(loggingFlag, flag(read(loggingFlag)));
   if (read("PORTFOLIO_AI_TIMING")) check("PORTFOLIO_AI_TIMING", flag(read("PORTFOLIO_AI_TIMING")));
   if (read("PORTFOLIO_RETRIEVAL_MODE")) check("PORTFOLIO_RETRIEVAL_MODE", ["keyword", "hybrid"].includes(read("PORTFOLIO_RETRIEVAL_MODE")));
-  if (read("PORTFOLIO_AI_SOURCE_REVISION")) check("PORTFOLIO_AI_SOURCE_REVISION", validators.PORTFOLIO_AI_SOURCE_REVISION(read("PORTFOLIO_AI_SOURCE_REVISION")));
+  const sourceRevision = read("PORTFOLIO_AI_SOURCE_REVISION");
+  if (sourceRevision) check("PORTFOLIO_AI_SOURCE_REVISION", maintenanceValidators.PORTFOLIO_AI_SOURCE_REVISION(sourceRevision));
 
   const enabled = read(modelFlag) === "1";
   const provider = read(providerName) || "qwen";
   const sharedQuota = enabled && !read(loggingUrl) && !secrets.has(loggingKey);
   if (enabled) {
-    check(providerName, validators[providerName](provider));
+    check(providerName, maintenanceValidators[providerName](provider));
     if (Object.hasOwn(providerKeys, provider)) requiredSecrets.push(providerKeys[provider]);
     requiredSecrets.push(quotaKey);
     check(quotaUrl, supabase(read(quotaUrl)));
     if (provider === "qwen") {
       for (const name of ["QWEN_BASE_URL", "QWEN_MODEL", "QWEN_JSON_MODE", "QWEN_ENABLE_THINKING"]) {
-        if (read(name)) check(name, !credentialPattern.test(read(name)) && validators[name](read(name)));
+        if (read(name)) check(name, !credentialPattern.test(read(name)) && maintenanceValidators[name](read(name)));
       }
     } else if (read("PORTFOLIO_AI_MODEL")) {
-      check("PORTFOLIO_AI_MODEL", validators.PORTFOLIO_AI_MODEL(read("PORTFOLIO_AI_MODEL")) &&
+      check("PORTFOLIO_AI_MODEL", maintenanceValidators.PORTFOLIO_AI_MODEL(read("PORTFOLIO_AI_MODEL")) &&
         (provider !== "gateway" || /^[^/]+\/[^/]+$/u.test(read("PORTFOLIO_AI_MODEL"))));
     }
     const preset = provider === "qwen" && (read("QWEN_BASE_URL") || qwenUrl).replace(/\/$/u, "") === qwenUrl &&
       (read("QWEN_MODEL") || qwenModel) === qwenModel && [undefined, "", "false"].includes(read("QWEN_ENABLE_THINKING"));
     const quota = Object.fromEntries(limits.map(name => [name, read(name) || (preset ? defaults[name] : undefined)]));
-    for (const name of limits) check(name, validators[name](quota[name]));
+    for (const name of limits) check(name, maintenanceValidators[name](quota[name]));
     const daily = Number(quota.PORTFOLIO_AI_DAILY_BUDGET_USD);
     const minimum = Math.ceil(100_000 * Number(quota.PORTFOLIO_AI_INPUT_USD_PER_MILLION) +
       700 * Number(quota.PORTFOLIO_AI_OUTPUT_USD_PER_MILLION)) / 1_000_000;
@@ -178,8 +176,8 @@ export function planConfiguration(target, state, options = {}) {
   const changes = [...proposed].filter(([name, value]) => local.get(name) !== value);
   if (changes.length && local.get(autoPromoteFlag) !== "0") changes.unshift([autoPromoteFlag, "0"]);
   const wanted = new Map([...effective, ...changes]);
-  const check = inspect(target, wanted, secrets, true);
-  const nextCheck = !check.enabled && model !== "off" ? inspect(target, new Map([...wanted, [modelFlag, "1"]]), secrets, true) : check;
+  const check = inspect(target, wanted, secrets);
+  const nextCheck = !check.enabled && model !== "off" ? inspect(target, new Map([...wanted, [modelFlag, "1"]]), secrets) : check;
   return {
     changes: changes.map(([name, value]) => ({ name, value, previous: local.get(name) })),
     issues: [...errors, ...check.issues],
@@ -199,7 +197,7 @@ export function planConfiguration(target, state, options = {}) {
 }
 
 export function stageConfiguration(target, state) {
-  const check = inspect(target, state.effective, state.secrets, true);
+  const check = inspect(target, state.effective, state.secrets);
   const issues = [...check.issues, ...check.missingSecrets.map(name => "Add Actions secret " + name + ".")];
   if (state.effective.get(autoPromoteFlag) === "1") {
     issues.push("Pause automatic promotion in GitHub Actions before staging model setup. Use configure --apply --pause.");

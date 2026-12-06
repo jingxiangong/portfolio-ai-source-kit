@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { hostedModelEnvFile } from "../lib/hosted/model-env.mjs";
-import { autoPromoteFlag, configNames, maintenanceSettings, planConfiguration, stageConfiguration } from "./ai-model-config.mjs";
+import { autoPromoteFlag, configNames, maintenanceSettings, modelFlag, planConfiguration, stageConfiguration } from "./ai-model-config.mjs";
 import { githubFor, queryGitHub, setupRunLink, stageRun, verifyRun } from "./ai-model-github.mjs";
 import { saveLocalModel } from "./ai-model-local.mjs";
 import { discoverTargets, localCheckoutRoot, validRepository } from "./ai-model-targets.mjs";
@@ -259,7 +259,7 @@ export async function main([command, ...args]) {
   }
   if (command === "check") {
     console.log("The published workflow and GitHub settings are ready for a staged deployment.");
-    console.log("AI-generated answers: " + (state.effective.get("PORTFOLIO_HOSTED_MODEL") === "1" ? "enabled" : "disabled"));
+    console.log("AI-generated answers: " + (state.effective.get(modelFlag) === "1" ? "enabled" : "disabled"));
     console.log("Actions: " + setupRunLink(target.repository));
     return;
   }

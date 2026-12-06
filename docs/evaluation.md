@@ -78,4 +78,4 @@ Use synthetic questions and public sources in issue reports. [Security](security
 
 - Enhanced Search retrieved more paraphrased questions in the release audit and sometimes cited a less relevant passage. Expand fixtures to track paraphrase coverage and citation relevance.
 - Direct Windows Next.js builds can trace unused ONNX files in Standard Search. Check file tracing again when upgrading Next.js.
-- Review the unused ESLint directive in the Atlas mock fixture and the npm compatibility warning for the ONNX install setting during routine tooling maintenance.
+- Review the npm compatibility warning for the ONNX install setting during routine tooling maintenance.

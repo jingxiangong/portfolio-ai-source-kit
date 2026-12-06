@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS preload runs before Next. */
 const assert = require("node:assert/strict");
 const { appendFileSync } = require("node:fs");
 const delegate = globalThis.fetch;

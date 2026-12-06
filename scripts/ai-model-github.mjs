@@ -2,13 +2,12 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
-import { configNames } from "./ai-model-config.mjs";
+import { autoPromoteFlag, configNames } from "./ai-model-config.mjs";
 import { resolveSetupExecutable } from "./ai-model-targets.mjs";
 import { classifyWorkflow, workflowFilename as workflow, workflowPath } from "./ai-model-workflow.mjs";
 
 const exec = promisify(execFile);
 const readyStep = "Check staged assistant";
-const pausedVariable = "PORTFOLIO_AI_AUTO_PROMOTE";
 const activeStatuses = ["requested", "queued", "in_progress", "waiting", "pending"];
 
 class GitHubError extends Error {
@@ -133,7 +132,7 @@ export function githubFor(target, call = gh) {
         throw new Error("Could not save " + name + ". Review the current setting and repository permissions, then rerun the plan. Earlier settings may already be saved.");
       }
       onWrite(name);
-      if (name === pausedVariable) await assertIdle(registered);
+      if (name === autoPromoteFlag) await assertIdle(registered);
     }
   }
 
