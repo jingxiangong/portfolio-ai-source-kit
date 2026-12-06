@@ -53,7 +53,7 @@ export function knowledgePath(url: string, allowProtectedNamespace = false): str
   const match = url.length <= 240 &&
     /^(\/(?:[a-z0-9]+(?:-[a-z0-9]+)*(?:\/[a-z0-9]+(?:-[a-z0-9]+)*)*\/?)?)(?:\?lang=(en|zh|ja))?$/u.exec(url);
   if (!match || match[0] !== url || (!allowProtectedNamespace && forbidden.test(match[1]))) {
-    throw new Error("Invalid portfolio source URL: " + url);
+    throw new Error("Invalid portfolio source URL. Use a site-relative path with an optional ?lang=en, ?lang=zh, or ?lang=ja query.");
   }
   return match[1].replace(/\/$/u, "") || "/";
 }
@@ -154,7 +154,7 @@ function markdownSections(source: Extract<KnowledgeSource, { text: string }>, ti
       flush();
       const sectionAnchor = source.anchors && Object.hasOwn(source.anchors, body) ? source.anchors[body] : null;
       if (sectionAnchor) {
-        if (usedAnchors.has(body)) throw new Error("Ambiguous Markdown heading: " + body);
+        if (usedAnchors.has(body)) throw new Error("Ambiguous Markdown heading at line " + node.position?.start.line);
         usedAnchors.add(body);
       }
       current = { title: body, anchor: sectionAnchor, body: [] };
@@ -263,11 +263,11 @@ export async function buildKnowledgeCorpus(
       caseStudies.push({ url: page.url, title: page.title, language: page.language, projectId: page.projectId });
     }
     const ids = new Set<string>();
-    for (const entry of document.sections) {
+    for (const [sectionIndex, entry] of document.sections.entries()) {
       const owner = entry.projectId ?? page.projectId;
       if (page.projectId && owner !== page.projectId) throw new Error("Section project does not match its project page");
       const identity = entry.anchor ?? entry.title;
-      if (ids.has(identity)) throw new Error("Duplicate section identity on " + page.url + ": " + identity);
+      if (ids.has(identity)) throw new Error("Duplicate section identity on " + page.url + " at section " + (sectionIndex + 1));
       ids.add(identity);
       for (const [index, content] of contentPieces(entry.title, entry.text).entries()) {
         chunks.push({

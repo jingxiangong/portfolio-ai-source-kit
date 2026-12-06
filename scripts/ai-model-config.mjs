@@ -50,9 +50,9 @@ function compatibleQwenUrl(value) {
 
 const validators = {
   [providerName]: value => Object.hasOwn(providerKeys, value),
-  PORTFOLIO_AI_MODEL: value => /^[a-z0-9][a-z0-9._\/:-]{0,127}$/iu.test(value),
+  PORTFOLIO_AI_MODEL: value => /^[a-z0-9][a-z0-9._/:-]{0,127}$/iu.test(value),
   QWEN_BASE_URL: compatibleQwenUrl,
-  QWEN_MODEL: value => /^[a-z0-9][a-z0-9._\/:-]{0,127}$/iu.test(value),
+  QWEN_MODEL: value => /^[a-z0-9][a-z0-9._/:-]{0,127}$/iu.test(value),
   QWEN_JSON_MODE: value => ["object", "schema"].includes(value),
   QWEN_ENABLE_THINKING: value => ["true", "false"].includes(value),
   PORTFOLIO_AI_TIMING: flag,

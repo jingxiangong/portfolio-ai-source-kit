@@ -16,10 +16,7 @@ type SetupStatus = {
 };
 
 const repository = "https://github.com/vincentlow02/portfolio-ai-source-kit";
-const docs = `${repository}/blob/main/docs`;
-const searchGuide = `${docs}/integration.md#hosting-limits-and-retrieval`;
-const quotaGuide = `${docs}/security.md#protect-requests-and-model-spending`;
-const loggingGuide = `${docs}/advanced-setup.md#question-logging`;
+const releasedDocsRef = "v1.2.10";
 const providerNames: Record<string, string> = { qwen: "Qwen", openai: "OpenAI", gateway: "Vercel AI Gateway" };
 const setupProviders = {
   qwen: { name: "Qwen", key: "QWEN_API_KEY", keyGuide: "https://www.alibabacloud.com/help/en/model-studio/get-api-key", hint: "Create a pay-as-you-go Model Studio API key in Singapore for the default endpoint." },
@@ -397,11 +394,9 @@ function readyView(status: SetupStatus) {
   `;
 }
 
-function modelSetup(status: SetupStatus, requestedProvider: unknown) {
-  const sourceRevision = process.env.PORTFOLIO_AI_SOURCE_REVISION ?? "";
-  const modelRef = /^[a-f0-9]{40}$/u.test(sourceRevision) ? sourceRevision : "v1.2.10";
-  const modelGuide = `${repository}/blob/${modelRef}/docs/advanced-setup.md#generated-answers`;
-  const byokGuide = `${repository}/blob/${modelRef}/README.md#ai-model-setup`;
+function modelSetup(status: SetupStatus, requestedProvider: unknown, sourceGuide: string) {
+  const modelGuide = `${sourceGuide}/docs/advanced-setup.md#generated-answers`;
+  const byokGuide = `${sourceGuide}/README.md#ai-model-setup`;
   const model = status.modelStatus === "configured" ? status.modelDetails : undefined;
   const selected = isSetupProvider(requestedProvider) ? requestedProvider
     : isSetupProvider(model?.provider) ? model.provider : "qwen";
@@ -451,7 +446,8 @@ ${provider.key}=&lt;your key&gt;</code></pre>
     </section>`;
 }
 
-function setupTopicContent(status: SetupStatus, topic: SetupTopic, requestedProvider: unknown) {
+function setupTopicContent(status: SetupStatus, topic: SetupTopic, requestedProvider: unknown, sourceGuide: string) {
+  const docs = `${sourceGuide}/docs`;
   switch (topic) {
     case "website":
       return `
@@ -465,7 +461,7 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic, requestedProv
           <p><a href="${docs}/integration.md#hosted-setup">Open the website integration guide</a></p>
         </section>`;
     case "ai-answers":
-      return modelSetup(status, requestedProvider);
+      return modelSetup(status, requestedProvider, sourceGuide);
     case "smarter-search": {
       const search = searchLabels[status.retrieval];
       return `
@@ -474,7 +470,7 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic, requestedProv
           <p>Current search mode: <strong>${search.label}</strong><span class="technical-label">${search.technical}</span></p>
           <p>Hybrid Search uses matching words and meanings. It uses local embeddings and runs without an external model API.</p>
           <p>Set <code>PORTFOLIO_RETRIEVAL_MODE=hybrid</code> and redeploy. Hybrid Search uses additional build and hosting resources.</p>
-          <p><a href="${searchGuide}">Open the search setup guide</a></p>
+          <p><a href="${docs}/integration.md#hosting-limits-and-retrieval">Open the search setup guide</a></p>
         </section>`;
     }
     case "usage-controls":
@@ -485,7 +481,7 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic, requestedProv
           <p>${quotaStatusText(status.connections)}</p>
           <p>Request limits cap the number of calls. Supabase and PostgreSQL can also reserve an estimated cost per call against an app budget. Your model provider determines the actual bill and any provider-side spending cap.</p>
           <p>Hosting and database charges depend on those services' plans.</p>
-          <p><a href="${quotaGuide}">Open the usage and budget guide</a> · <a href="${setupPath("ai-answers")}">See the AI answer setup steps</a></p>
+          <p><a href="${docs}/security.md#protect-requests-and-model-spending">Open the usage and budget guide</a> · <a href="${setupPath("ai-answers")}">See the AI answer setup steps</a></p>
         </section>`;
     case "question-saving": {
       const { questionLoggingStatus } = status.connections;
@@ -495,7 +491,7 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic, requestedProv
           <p>${loggingPresentation[questionLoggingStatus].description}</p>
           <p>Question logging requires a Supabase project. ${questionLoggingStatus === "configured" ? "Verify with a test question before relying on saved records." : "You can set it up with either answer mode."}</p>
           <p>Tell visitors what you save, restrict access to the records, and set a retention period.</p>
-          <p><a href="${loggingGuide}">Open the question logging guide</a></p>
+          <p><a href="${docs}/advanced-setup.md#question-logging">Open the question logging guide</a></p>
         </section>`;
     }
     case "knowledge":
@@ -504,10 +500,14 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic, requestedProv
 }
 
 export function renderSetup(status?: SetupStatus, page: SetupPage = "home", requestedProvider?: string | null) {
+  const sourceRevision = process.env.PORTFOLIO_AI_SOURCE_REVISION ?? "";
+  const revision = /^[a-f0-9]{40}$/u.test(sourceRevision) ? sourceRevision : releasedDocsRef;
+  const sourceGuide = `${repository}/blob/${revision}`;
+  const docs = `${sourceGuide}/docs`;
   const title = page === "home" ? "Setup" : setupTopicTitles[page];
   const view = status && (page === "home" ? readyView(status) : `
     <header class="intro"><h1>${escapeHtml(title)}</h1></header>
-    ${setupTopicContent(status, page, requestedProvider)}`);
+    ${setupTopicContent(status, page, requestedProvider, sourceGuide)}`);
   return `<!doctype html>
 <html lang="en">
 <head>

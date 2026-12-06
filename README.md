@@ -27,10 +27,10 @@ For questions about the portfolio owner, optionally set `PORTFOLIO_HOSTED_OWNER_
 For the React panel and server routes in a Next.js App Router portfolio, run the native Registry installer from your app's root. This command uses the `v1.2.10` release tag. To upgrade, use the verified ref for the release you choose. [Release verification](https://github.com/vincentlow02/portfolio-ai-source-kit/actions/workflows/verify.yml?query=branch%3Arelease-v1.2.10)
 
 ```sh
-npx -y shadcn@4.23.0 add 'vincentlow02/portfolio-ai-source-kit/portfolio-ai#v1.2.10'
+npx -y shadcn@4.23.0 add "vincentlow02/portfolio-ai-source-kit/portfolio-ai#v1.2.10"
 ```
 
-Review the [file targets](registry.json) before installing. Follow the installed `.portfolio-ai/SETUP.md` to connect your layout, approve public sources, and test with mocks. The tested baseline is Node 24, Next 16, and React 19. [Manual installation and upgrades](docs/integration.md#install-into-an-existing-host) · [Panel customization](components/portfolio-chat/UI_CUSTOMIZATION.md)
+Review the [file targets](registry.json) before installing. Once the Registry adds the files and dependencies, follow steps 3–6 of the integration guide to connect your layout, select public sources, and test locally. The tested baseline is Node 24, Next 16, and React 19. [Integration guide](docs/integration.md#install-into-an-existing-host) · [Panel customization](components/portfolio-chat/UI_CUSTOMIZATION.md)
 
 <a name="keyword-vs-hybrid-vs-generated-answers"></a>
 
@@ -52,11 +52,11 @@ Open **AI-generated Answers** from your assistant's `/setup` page and choose a p
 
 **Self-hosted.** Run `node scripts/setup-ai-model.mjs` in the Source Kit folder to choose a provider and save the key to the Git-ignored `.env.portfolio-ai`. Set `PORTFOLIO_AI_DEPLOYMENT=production` in the server environment and restart. The server can reuse the existing knowledge snapshot. If you previously saved a Hosted model key in `.env.local`, move it to the private runtime before the next Hosted build. For a local test, use the loopback chat preview. [Local model preview](docs/integration.md#preview-a-model-locally)
 
-**Native Next.js.** In the host's private runtime, set `PORTFOLIO_AI_MODEL_ENABLED=1`, `PORTFOLIO_AI_PROVIDER=qwen` or `openai`, and the corresponding `QWEN_API_KEY` or `OPENAI_API_KEY`. For local native development, you can run `node scripts/setup-ai-model.mjs local /path/to/app --native`. Keep the host's existing access settings. [Native access requirements](docs/security.md#control-access-to-the-native-nextjs-integration)
+**Native Next.js.** In the host's private runtime, set `PORTFOLIO_AI_MODEL_ENABLED=1`, `PORTFOLIO_AI_PROVIDER=qwen` or `openai`, and the corresponding `QWEN_API_KEY` or `OPENAI_API_KEY`. For local native development, run `node scripts/setup-ai-model.mjs local "/path/to/app" --native` from the Source Kit folder, using your host app path. The Registry installs the native integration files. Download the [Source Kit release](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/tag/v1.2.10) for the CLI. Keep the host's existing access settings. [Native access requirements](docs/security.md#control-access-to-the-native-nextjs-integration)
 
 GitHub Actions, Supabase, shared quotas and custom budgets are optional. Basic protection limits model calls per server instance. For public traffic, add an edge rate limit and review your provider's spending controls. [Required, recommended and optional protections](docs/security.md#protect-requests-and-model-spending)
 
-To rotate a key, repeat the setup command with the replacement key and verify a cited answer. To turn generation off, run `node scripts/setup-ai-model.mjs vercel --off` for a new Vercel candidate, or `node scripts/setup-ai-model.mjs local --off` and restart your self-hosted assistant. For native Next.js, use `local --native --off` for local development or set `PORTFOLIO_AI_MODEL_ENABLED=0` in the deployed runtime. If you passed `--portfolio-url` on Vercel, include it for each rotation or off candidate. Verify the new answer mode and promote the Vercel candidate when ready. Older Vercel deployment URLs can still use their saved keys. Revoke retired keys once your replacement or excerpt deployment is live.
+To rotate a key, repeat the setup command with the replacement key and verify a cited answer. To turn generation off, run `node scripts/setup-ai-model.mjs vercel --off` for a new Vercel candidate, or `node scripts/setup-ai-model.mjs local --off` and restart your self-hosted assistant. For native Next.js, use `node scripts/setup-ai-model.mjs local "/path/to/app" --native --off` from the Source Kit folder during local development or set `PORTFOLIO_AI_MODEL_ENABLED=0` in the deployed runtime. If you passed `--portfolio-url` on Vercel, include it for each rotation or off candidate. Verify the new answer mode and promote the Vercel candidate when ready. Older Vercel deployment URLs can still use their saved keys. Revoke retired keys once your replacement or excerpt deployment is live.
 
 ## Advanced Setup
 

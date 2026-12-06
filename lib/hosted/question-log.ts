@@ -21,21 +21,21 @@ function questionLogConnection() {
 export function hostedQuestionLogEnabled() {
   const env = process.env;
   if (!productionServicesAllowed(env) || env.PORTFOLIO_HOSTED_QUESTION_LOG !== "1") return false;
-  const { url, key } = questionLogConnection();
-  return Boolean(url && key);
+  return supabaseConnectionConfigured(questionLogConnection());
 }
 
 export function hostedQuestionLogStatus(): "off" | "incomplete" | "configured" {
   if (process.env.PORTFOLIO_HOSTED_QUESTION_LOG !== "1") return "off";
-  return hostedQuestionLogEnabled() && supabaseConnectionConfigured(questionLogConnection()) ? "configured" : "incomplete";
+  return hostedQuestionLogEnabled() ? "configured" : "incomplete";
 }
 
 export function maskLogText(value: string, maxLength: number) {
   return value.normalize("NFKC")
     .replace(/[\u0000\u200b-\u200d\u2060\ufeff]/gu, "")
+    .replace(/\bpostgres(?:ql)?:\/\/[^\s<>"'\x60]+/giu, "[redacted]")
+    .replace(/\b(?:Bearer[ \t]+[\w.-]{8,}|eyJ[\w-]+\.[\w-]+\.[\w-]+|(?:sk-|sb_secret_|gh[pousr]_|github_pat_)[\w-]{8,})/giu, "[redacted]")
     .replace(/[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]{1,64}@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu, "[redacted]")
     .replace(/(?<!\d)\+?\(?\d[\d ().-]{6,}\d(?!\d)/gu, value => value.replace(/\D/gu, "").length >= 9 ? "[redacted]" : value)
-    .replace(/\b(?:(?:sk-|sb_secret_|gh[pousr]_|github_pat_)[\w-]{8,}|Bearer[ \t]+[\w.-]{8,})/giu, "[redacted]")
     .trim().slice(0, maxLength).toWellFormed();
 }
 

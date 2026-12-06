@@ -19,7 +19,7 @@ function validateProvider(provider) {
 }
 
 function validateKey(provider, apiKey) {
-  if (typeof apiKey !== "string" || !/^[a-z0-9._+\/=\-]{1,512}$/iu.test(apiKey)) {
+  if (typeof apiKey !== "string" || !/^[a-z0-9._+/=-]{1,512}$/iu.test(apiKey)) {
     throw new Error("Enter a valid API key.");
   }
   if (provider === "qwen" && apiKey.startsWith("sk-sp-")) {

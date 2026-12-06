@@ -138,6 +138,7 @@ export async function syncWorkflow(destination, { upgrade = false } = {}) {
 
   const pending = join(directory, `.${workflowFilename}.${randomUUID()}.tmp`);
   const pendingFile = await open(pending, "wx");
+  let updateFailed = false;
   try {
     try {
       await pendingFile.writeFile(template);
@@ -161,12 +162,13 @@ export async function syncWorkflow(destination, { upgrade = false } = {}) {
     }
     await rename(pending, path);
     return "upgraded";
+  } catch (error) {
+    updateFailed = true;
+    throw error;
   } finally {
-    try {
-      await unlink(pending);
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
+    await unlink(pending).catch(error => {
+      if (!updateFailed && error.code !== "ENOENT") throw error;
+    });
   }
 }
 
