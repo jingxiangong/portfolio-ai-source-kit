@@ -117,6 +117,9 @@ with (
         if machine_path.search(text) or secrets.search(text):
             fail("Excluded personal machine path or candidate credential: " + name)
         blob = read_blob(blobs, expected[name], name)
+        if name == "examples/deploy-portfolio-ai-advanced.yml":
+            # The archive pins the workflow's runtime to the verified commit.
+            blob = blob.replace(b"$Format:%H$", commit.encode("ascii"))
         if raw != blob:
             if args.allow_legacy_crlf and raw.replace(b"\r\n", b"\n") == blob.replace(b"\r\n", b"\n"):
                 legacy += 1

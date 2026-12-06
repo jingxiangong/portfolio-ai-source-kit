@@ -1,13 +1,21 @@
 -- This fixture runs only in a fresh, disposable PostgreSQL service.
 \set ON_ERROR_STOP on
+\if :{?quota_setup_sql}
+-- The Quick Start test runs in a second database after the roles are created.
+\else
 create role anon nologin;
 create role authenticated nologin;
 create role service_role nologin bypassrls;
+\endif
 alter default privileges in schema public grant all on tables to public, anon, authenticated, service_role;
 alter default privileges in schema public grant execute on functions to anon, authenticated;
+\if :{?quota_setup_sql}
+\i :quota_setup_sql
+\else
 \ir ../../supabase/migrations/202611100001_portfolio_ai_analytics.sql
 \ir ../../supabase/migrations/202611290001_portfolio_ai_quota_grants.sql
 \ir ../../supabase/migrations/202611300001_portfolio_ai_analytics_rename.sql
+\endif
 alter default privileges in schema public revoke all on tables from public, anon, authenticated, service_role;
 alter default privileges in schema public revoke execute on functions from anon, authenticated;
 

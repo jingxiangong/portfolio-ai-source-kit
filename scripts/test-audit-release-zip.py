@@ -39,6 +39,18 @@ with tempfile.TemporaryDirectory(prefix="portfolio-zip-test-") as directory:
         ("tampered", mutate("tampered", replace=("README.md", "README.md", "modified"))),
     ]:
         assert run(path).returncode != 0, name + " archive was accepted"
+    workflow = "examples/deploy-portfolio-ai-advanced.yml"
+    with zipfile.ZipFile(source) as archive:
+        if workflow in archive.namelist():
+            committed = subprocess.check_output(["git", "show", f"{commit}:{workflow}"])
+            stamp = b"$Format:%H$"
+            if stamp in committed:
+                contents = archive.read(workflow)
+                assert contents == committed.replace(stamp, archive.comment), "source archive did not stamp its exact commit"
+                for name, bad_stamp in [("unstamped-workflow", stamp), ("wrong-workflow-commit", b"0" * len(archive.comment))]:
+                    changed = contents.replace(archive.comment, bad_stamp)
+                    result = run(mutate(name, replace=(workflow, workflow, changed)))
+                    assert result.returncode != 0 and f"Archive content differs from the requested commit: {workflow}" in result.stderr, name + " was accepted"
     for path in (".env", ".env.local", "site/.env.production", "site/.env.example.backup", "exports/visitor.json", "build.log"):
         result = run(mutate("environment", extra=(path, "fixture")))
         assert result.returncode != 0 and "Excluded archive path: " + path in result.stderr, "Excluded filename check failed: " + path

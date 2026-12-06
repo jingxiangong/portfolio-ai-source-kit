@@ -6,6 +6,8 @@ Add a chat assistant to an existing portfolio. The assistant reads your publishe
 
 [Hosted V1.0 release notes and source download](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/tag/v1.2.8)
 
+[AI Model Setup v1.2.9](docs/advanced-setup.md#qwen-quick-start)
+
 ## Quick Start
 
 ### Basic Setup
@@ -46,9 +48,9 @@ Either retrieval mode can supply evidence for generation. Hosted falls back to a
 
 ## Advanced Setup
 
-Use Advanced Setup to enable AI-generated Answers, Question Saving, or both. Copy the [GitHub Actions workflow](https://github.com/vincentlow02/portfolio-ai-source-kit/blob/v1.2.8/examples/deploy-portfolio-ai-advanced.yml) into your portfolio repository. Set the project IDs, feature flags and credentials once in GitHub Actions, then run a staged deployment and check its own URL before promoting it. The `v1.2.8` workflow deploys the verified Source Kit commit listed in the Advanced installation guide and passes model and database credentials only to the assistant's production runtime.
+Use the [Qwen AI Model Setup guide](docs/advanced-setup.md#qwen-quick-start) to enable AI-generated Answers. Download the [v1.2.9 setup package](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/download/v1.2.9/portfolio-ai-source-v1.2.9.zip). Its installer and workflow use the release's verified Hosted runtime. Codex can identify your projects, apply public settings, and verify a staged deployment. Enter credentials directly in GitHub Actions Secrets.
 
-Follow the [Advanced installation guide](docs/advanced-setup.md) for the required settings, provider setup, database migrations and production cutover.
+Follow the [Advanced installation guide](docs/advanced-setup.md#copy-and-configure-the-workflow) for other providers, Question Saving, and automatic refresh.
 
 <a name="automatic-knowledge-refresh"></a>
 
