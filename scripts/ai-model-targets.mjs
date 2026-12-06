@@ -132,7 +132,7 @@ async function lstatIfPresent(path) {
   }
 }
 
-async function readVercelLink(directory) {
+export async function readVercelLink(directory) {
   if (!directory) return undefined;
   const link = join(directory, ".vercel");
   const linkDirectory = await lstatIfPresent(link);

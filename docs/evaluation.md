@@ -54,7 +54,7 @@ The audit compares every file and byte with the selected Git tree, checks archiv
 
 1. Agree on the test call count and spend. Check the provider's regional prices and billing controls. For Supabase quota, use a dedicated test database.
 2. Enable `PORTFOLIO_AI_TIMING=1` and ask a specific question with a known source. Confirm `answerMode: model`, a matching provider call, and a citation that supports the answer. Record elapsed time and token usage. A project list, insufficient-evidence reply or related-section follow-up can be answered without a model call.
-3. In the isolated deployment, set a limit of one model call per window. Ask two supported questions in an unused quota window. Check that Hosted still answers with a cited excerpt when the quota is exhausted, logs `fallbackReason: quota_denied`, and leaves the provider call count unchanged on the blocked request. For native Next.js, verify HTTP `429` on exhausted quota and `503` on quota service failure. Mock tests cover those failures and invalid model replies.
+3. If you enabled shared quota, set a limit of one call per window in the isolated deployment. Ask two supported questions in a fresh quota window. Check that Hosted still answers with a cited excerpt when quota is exhausted, logs `fallbackReason: quota_denied`, and leaves the provider call count unchanged on the blocked request. For native Next.js, verify HTTP `429` on exhausted quota and `503` on quota service failure. Use the mock runtime tests to exercise the built-in process limits without incurring provider charges.
 4. Verify at least one unanswerable question and confirm it has no invented claims or citations. Check project comparisons, personal-role attribution and the languages you support against the cited passages.
 
 [Model and traffic protection](security.md)
@@ -65,7 +65,7 @@ The audit compares every file and byte with the selected Git tree, checks archiv
 | --- | --- |
 | Build rejects content | Verify the declared source is visible anonymously, indexed, has the declared language and a unique anchor; dynamic MDX should use the rendered adapter. |
 | Chat returns 401 or 403 | Check local loopback mode, evaluation bearer authorization, public origin settings and upstream Preview protection. |
-| Chat returns 429 or 503 | Check process throttles, shared quota configuration and ledger, Supabase connectivity, and the provider configuration. |
+| Chat returns 429 or 503 | Check process throttles and the provider configuration. If shared quota is enabled, check its configuration, connectivity and usage. |
 | Hosted returns an excerpt unexpectedly | With `PORTFOLIO_AI_TIMING=1`, check `answerMode` and `fallbackReason` in the `portfolio_ai_timing` event. Check the edge firewall separately for requests it blocked before reaching the assistant. |
 | Next.js chat returns 502 | Rebuild the app and corpus together and check output tracing and the build ID. For generated replies, verify that the provider supports the configured structured-output mode. |
 | Local preview shows that the assistant is temporarily unavailable | Check the terminal running `preview:chat`. If you started it with `--model`, the terminal prints a brief description of provider errors. After changing `.env.local`, restart the service. |
@@ -73,3 +73,9 @@ The audit compares every file and byte with the selected Git tree, checks archiv
 | Response has a valid citation but unsupported details | Compare each claim to the cited passage and check whether the source content, retrieval settings or validation need adjustment. |
 
 Use synthetic questions and public sources in issue reports. [Security](security.md) · [Architecture](architecture.md)
+
+## Maintenance backlog
+
+- Enhanced Search retrieved more paraphrased questions in the release audit and sometimes cited a less relevant passage. Expand fixtures to track paraphrase coverage and citation relevance.
+- Direct Windows Next.js builds can trace unused ONNX files in Standard Search. Check file tracing again when upgrading Next.js.
+- Review the unused ESLint directive in the Atlas mock fixture and the npm compatibility warning for the ONNX install setting during routine tooling maintenance.

@@ -8,8 +8,9 @@ import { b2PublicCorpus } from "../portfolio-chat/b2";
 import { retrievalMode } from "../portfolio-chat/embedding-model.mjs";
 import { defaultPortfolioChatConfig, sourcePath } from "../portfolio-chat/engine-config";
 import { createModelReply } from "../portfolio-chat/source-reply";
-import { productionServicesAllowed } from "../portfolio-chat/runtime-policy";
+import { hostedModelQuotaBackend, productionServicesAllowed } from "../portfolio-chat/runtime-policy";
 import { supabaseQuotaStatus } from "../portfolio-chat/supabase";
+import { loadHostedModelEnvironment } from "./model-env.mjs";
 import { hostedPostgresQuotaStatus } from "./postgres-quota";
 import { hostedQuestionLogStatus } from "./question-log";
 import { parseHostedRecommendations } from "./recommendations";
@@ -17,6 +18,7 @@ import { parseHostedRecommendations } from "./recommendations";
 export type HostedModelStatus = "off" | "not-configured" | "configured";
 export type HostedSetupModel = ReturnType<typeof createModelReply>["modelDetails"];
 export type HostedSetupConnections = {
+  modelQuotaBackend: ReturnType<typeof hostedModelQuotaBackend>;
   supabaseQuotaStatus: ReturnType<typeof supabaseQuotaStatus>;
   postgresQuotaStatus: ReturnType<typeof hostedPostgresQuotaStatus>;
   questionLoggingStatus: ReturnType<typeof hostedQuestionLogStatus>;
@@ -56,17 +58,23 @@ async function loadHostedAssistant() {
     ...(profilePath ? { profilePath } : {}),
     retrievalMode: retrieval,
   };
-  const modelRequested = process.env.PORTFOLIO_HOSTED_MODEL === "1";
+  let modelStatus: HostedModelStatus = process.env.PORTFOLIO_HOSTED_MODEL === "1" ? "not-configured" : "off";
   let model;
-  if (modelRequested && productionServicesAllowed(process.env)) {
+  if (productionServicesAllowed(process.env)) {
     try {
-      model = createModelReply(corpus, { ...process.env, QWEN_JSON_MODE: process.env.QWEN_JSON_MODE ?? "object" }, config);
+      const env = await loadHostedModelEnvironment();
+      modelStatus = "off";
+      if (env.PORTFOLIO_HOSTED_MODEL === "1") {
+        model = createModelReply(corpus, { ...env, QWEN_JSON_MODE: env.QWEN_JSON_MODE ?? "object" }, config);
+        modelStatus = "configured";
+      }
     } catch {
+      modelStatus = "not-configured";
       console.warn("Portfolio AI will use excerpts. Check the hosted model configuration.");
     }
   }
-  const modelStatus: HostedModelStatus = model ? "configured" : modelRequested ? "not-configured" : "off";
   const connections: HostedSetupConnections = {
+    modelQuotaBackend: hostedModelQuotaBackend(process.env),
     supabaseQuotaStatus: supabaseQuotaStatus(process.env),
     postgresQuotaStatus: hostedPostgresQuotaStatus(process.env),
     questionLoggingStatus: hostedQuestionLogStatus(),

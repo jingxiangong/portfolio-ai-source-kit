@@ -48,6 +48,9 @@ test("ambiguous, private, unverifiable and dynamic sources fail explicitly", asy
   assert.throws(() => normalizeKnowledgeSource({ ...md, format: "mdx", text: "import X from './x'\n\n<X />" }), /Unsupported mdxjsEsm/);
   assert.throws(() => normalizeKnowledgeSource({ ...md, format: "mdx", text: "Value: {process.env.ENVIRONMENT}" }), /Unsupported mdxTextExpression/);
   assert.throws(() => normalizeKnowledgeSource({ ...md, page: { ...md.page, url: "//external.example" } }), /Invalid portfolio source URL/);
+  assert.throws(() => normalizeKnowledgeSource({ ...md, page: { ...md.page, url: "/work/lantern?token=signed-url-fixture" } }), {
+    message: "Invalid portfolio source URL. Use a site-relative path with an optional ?lang=en, ?lang=zh, or ?lang=ja query.",
+  });
   assert.throws(() => normalizeKnowledgeSource({ ...md, page: { ...md.page, url: "/private/lantern" } }), /Invalid portfolio source URL/);
   assert.throws(() => normalizeKnowledgeSource({ ...md, page: { ...md.page, url: "/work/lantern?lang=ja" } }), /language does not match/);
   await assert.rejects(buildKnowledgeCorpus([md, md], "b1", pass), /Duplicate source URL/);

@@ -3,6 +3,8 @@ import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseEnv } from "node:util";
+import { assertHostedModelBuildEnvironment } from "../../lib/hosted/model-env.mjs";
+import { parseHostedRecommendations } from "../../lib/hosted/recommendations";
 import { buildKnowledgeCorpus, knowledgePath } from "../../lib/knowledge/contract";
 import { hostedPortfolioOrigin, hostedSourceSelection } from "../../lib/knowledge/hosted-origin";
 import { capturePublishedSource, captureSiteSource, verifyInBrowser } from "../../lib/knowledge/rendered";
@@ -12,8 +14,8 @@ import { buildDiscoveredCorpus } from "./discover-sources.mts";
 import { hostedResourceLoader, launchHostedPortfolioBrowser } from "./hosted-resource.mts";
 import { loadKnowledgeSources, type DeclaredSource } from "./source-plan";
 import { printIndexedSources } from "./source-report";
-import { parseHostedRecommendations } from "../../lib/hosted/recommendations";
 
+await assertHostedModelBuildEnvironment();
 const localConfig = await readFile(".env.local", "utf8").catch((error: NodeJS.ErrnoException) => {
   if (error.code !== "ENOENT") throw error;
   return "";

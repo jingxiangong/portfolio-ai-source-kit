@@ -153,9 +153,15 @@ test("Hosted generation reserves and calls the model once and excludes historica
       choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content } }],
       usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 } });
   };
-  const answer = await reply(messages, "en", undefined, { reserve: async () => { reserves++; return true; } });
+  const reserve = async () => { reserves++; return true; };
+  const answer = await reply(messages, "en", undefined, { reserve });
   assert.equal(reserves, 1);
   assert.equal(calls, 1);
   assert.equal(answer.insufficient, true);
   assert.deepEqual(answer.sources, []);
+
+  const limited = await reply(messages, "en", undefined, { enterModel: () => null, reserve, fallbackToExcerpt: true });
+  assert.ok(limited.sources.some(source => source.url === "/work/lantern#testing"));
+  assert.equal(reserves, 1);
+  assert.equal(calls, 1);
 });

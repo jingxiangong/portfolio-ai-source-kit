@@ -1,12 +1,14 @@
 # Security, configuration and deployment
 
-Keep `.env.local`, Supabase server credentials, model API keys, generated corpora and build output out of Git and client bundles. The included example has placeholders only. Hosted question logging is off by default.
+Keep `.env.local`, `.env.portfolio-ai`, Supabase server credentials, model API keys, generated corpora and build output out of Git and client bundles. The included example has placeholders only. Hosted question logging is off by default.
 
 ## Isolate builds and runtime credentials
 
 Deploy one assistant for each portfolio in an account its owner controls. Load the widget from that assistant's HTTPS address. Excerpt answers require no model call. If you enable Hosted Question Logging, the assistant can store accepted questions and excerpt replies in your configured Supabase project. Hosting providers may keep their own access logs. Leave request-body logging disabled on the hosting platform and any reverse proxy. The supplied Vercel build disables Next.js telemetry. [Question logging](#optional-hosted-question-logging) · [Next.js telemetry](https://nextjs.org/telemetry)
 
-Keep production model keys, database keys and assistant tokens in the runtime only. For a self-hosted assistant, run `npm run build` without those credentials, then start the app with `npm start` and the runtime-only variables. Include the same portfolio origin and approved source settings at build and runtime. For optional external services in a self-hosted production runtime, set `PORTFOLIO_AI_DEPLOYMENT=production` there. A native loopback development session can use separately configured test credentials if you enable the optional features.
+Enhanced Search disables ONNX Runtime's 1DS telemetry by default before loading the local inference library. An explicit host setting for `ORT_DISABLE_TELEMETRY` takes precedence. Standard Search runs without ONNX inference. [ONNX Runtime privacy documentation](https://raw.githubusercontent.com/microsoft/onnxruntime/6af1a93/docs/Privacy.md)
+
+Keep production model keys, database keys and assistant tokens in the runtime only. A Hosted assistant reads the supported model settings from the private `.env.portfolio-ai` at runtime on a self-hosted server. An explicit `PORTFOLIO_HOSTED_MODEL=0` in the server environment takes priority over saved settings. The Hosted build rejects known provider keys, database credentials, and assistant access tokens in its process environment and in Next.js build env files such as `.env.local`. This check covers the corresponding `NEXT_PUBLIC_` settings. Set the same public origin and approved source settings at build and runtime. Start the self-hosted app with `npm start` and set `PORTFOLIO_AI_DEPLOYMENT=production` in its server environment. A native loopback development session can use separately configured test credentials.
 
 Source capture launches Chromium with a restricted environment. Local and containerized installs use Chrome's sandbox and should run as an unprivileged user. The supplied Vercel Linux browser runs within the platform's build environment without Chrome's own sandbox. This browser path refuses assistant, model and database credentials in its environment or standard build env files. Use the standard Vercel Git build for excerpts. Use a deployment with separate build and runtime credentials for optional model calls or stored questions. Approve only the public pages you control. [Puppeteer sandbox setup](https://pptr.dev/troubleshooting#setting-up-chrome-linux-sandbox)
 
@@ -14,16 +16,26 @@ Keep production secrets scoped to the production runtime. Enable Vercel System E
 
 ### Vercel Hobby model deployment
 
-Use the Advanced GitHub Actions workflow for a Hosted installation that generates answers or stores questions. It uses a pinned Source Kit commit and the same runtime settings for every refresh. It supports staging and verification before the assistant's production domain is assigned. [Advanced Hosted Setup](advanced-setup.md)
+Use AI Model Setup for a single runtime-only model deployment. Use the optional Advanced GitHub Actions workflow to reuse the same runtime settings on every refresh, stage a release before promotion, or configure the bundled question logging workflow. [AI Model Setup](../README.md#ai-model-setup) · [Advanced Hosted Setup](advanced-setup.md)
 
-Use a Vercel Hobby project for eligible personal, non-commercial use. Start with an excerpt deployment to verify the public source capture and citations. Enable access to System Environment Variables in the project settings. Keep the edge per-IP limit on the chat route and use Supabase for model quota if your plan has one rate-limit rule. Configure the quota and provider spending controls before enabling generation. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Public chat limits](#limit-public-chat-requests) · [Quota and provider setup](#protect-requests-and-model-spending)
+Use a Vercel Hobby project for eligible personal, non-commercial use. Start with an excerpt deployment to verify the public source capture and citations. Enable access to System Environment Variables in the project settings. Keep the edge per-IP limit on the public chat route and review the spending controls available in your provider account. [Vercel Hobby](https://vercel.com/docs/plans/hobby) · [Public chat limits](#limit-public-chat-requests) · [Quota and provider setup](#protect-requests-and-model-spending)
+
+#### Guided CLI deployment
+
+Install Vercel CLI with `npm install -g vercel` and sign in with `vercel login`. Link a clean Source Kit folder to the **assistant** project with `vercel link`. Keep `PORTFOLIO_SITE_ORIGIN` and your approved-source settings in the Vercel project's environment variables. For a new project, you can pass its public site origin with `--portfolio-url https://your-portfolio.example`. From the linked folder, run `node scripts/setup-ai-model.mjs vercel`, choose Qwen or OpenAI, and enter the provider key at the hidden prompt. Vercel project environment variables can also reach the capture build, including credentials scoped to Production. [Vercel environment variables](https://vercel.com/docs/environment-variables)
+
+AI Model Setup creates a production-target candidate for manual promotion. Use Deployment Protection to restrict candidate access when testing with a real key. Open `/setup` and confirm the expected portfolio and model. Ask a question with a known source, open its citation, and check the provider dashboard for the call. Promote the candidate in the Vercel dashboard after verification. Repeat setup with a replacement key to rotate it. For excerpts, stage with `node scripts/setup-ai-model.mjs vercel --off`. If you supplied the public origin on the command line, include it each time. Older deployments retain their original settings. Revoke retired keys after promoting the replacement and review access to older deployment URLs. [Deployment Protection](https://vercel.com/docs/deployment-protection) · [Verify model replies](evaluation.md#verify-optional-model-replies)
+
+For a direct CLI setup, run the guided command again when a published portfolio change or Source Kit update needs a fresh snapshot. Repository builds and Deploy Hooks use project-level settings. Their deployments do not carry keys passed to an earlier candidate. For manual control over production domains, you can turn off **Auto-assign Custom Production Domains** under **Settings → Environments → Production → Branch Tracking** and promote a verified candidate yourself. [Vercel production promotion](https://vercel.com/docs/deployments/promoting-a-deployment#staging-and-promoting-a-production-deployment)
+
+If you already use the Advanced workflow, keep deploying with it to preserve the runtime settings it supplies on each deployment. If you choose to migrate away, first carry over the relevant origin, source selection, logging and quota settings. Store any credentials that the build cannot access in a private runtime secret store. [Maintain an existing installation](advanced-setup.md#maintain-an-existing-installation)
 
 #### Manual CLI deployment
 
 1. Install Vercel CLI `68.0.0` before loading deployment credentials. Link a clean checkout at a verified Source Kit commit to the assistant's Vercel project. Keep model keys, database keys and assistant tokens out of project or team variables inherited by the build and out of build env files. Vercel's Production variable scope selects the deployment environment. Project variables can still reach both the build and functions, including write-only Secret variables and legacy Sensitive variables. [Vercel project linking](https://vercel.com/docs/cli/link) · [Vercel environment variables](https://vercel.com/docs/environment-variables) · [Vercel Secret variables](https://vercel.com/docs/environment-variables/sensitive-environment-variables)
 2. Use a trusted terminal or deployment job. Load credentials into that process from your secret store with command tracing disabled. The CLI reads a named `--env` argument from the invoking process without placing its value in the command line. Pass the public portfolio origin and any optional source selection or retrieval settings to both build and runtime. Pass runtime flags, provider credentials and quota settings only with `--env`. [Vercel deployment flags](https://vercel.com/docs/cli/deploy#env)
 
-   This example uses OpenAI and Supabase quota. Supply the named values in the deployment process before running it.
+   This example uses OpenAI and the built-in model limits. Supply the named values in the deployment process before running it.
 
    ```sh
    vercel deploy --prod --skip-domain \
@@ -31,17 +43,10 @@ Use a Vercel Hobby project for eligible personal, non-commercial use. Start with
      --env PORTFOLIO_SITE_ORIGIN \
      --env PORTFOLIO_HOSTED_MODEL=1 \
      --env PORTFOLIO_AI_PROVIDER=openai \
-     --env OPENAI_API_KEY \
-     --env PORTFOLIO_AI_QUOTA_SUPABASE_URL \
-     --env PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY \
-     --env PORTFOLIO_AI_QUOTA_PER_MINUTE \
-     --env PORTFOLIO_AI_QUOTA_PER_DAY \
-     --env PORTFOLIO_AI_DAILY_BUDGET_USD \
-     --env PORTFOLIO_AI_INPUT_USD_PER_MILLION \
-     --env PORTFOLIO_AI_OUTPUT_USD_PER_MILLION
+     --env OPENAI_API_KEY
    ```
 
-3. Check the deployment's build log for successful public source capture. If the build rejects credentials, review the inherited build settings and env files before retrying. Open `/setup` on the new production deployment to check the model status. If the page links to **AI-Generated Answers** setup, open it to confirm your model. Use a controlled test request to verify quota, key validity, and provider health. [Verify optional model replies](evaluation.md#verify-optional-model-replies)
+3. Check the deployment's build log for successful public source capture. If the build rejects credentials, review the inherited build settings and env files before retrying. Open **AI-generated Answers** from `/setup` to check the model status. Use a controlled test request to verify the key, provider and any quota you enabled. [Verify optional model replies](evaluation.md#verify-optional-model-replies)
 
 Open `/setup` on the generated URL to check this production-target deployment before switching domains. Promote the deployment after verification. [Staged production deployment](https://vercel.com/docs/cli/deploy#skip-domain)
 
@@ -53,15 +58,23 @@ For automatic discovery, add the path to `PORTFOLIO_SOURCE_EXCLUDE_PATHS`. For c
 
 ## Protect requests and model spending
 
-Start with excerpts. They need no provider or database credentials. A per-IP edge limit protects the chat route in both excerpt and model modes. Hosted also enforces 60 requests per minute and two active requests per process. Configure the edge limit for the whole deployment because each instance has its own counters.
+Start with excerpts if you want to preview the assistant before connecting a provider. Excerpts need no provider or database credentials.
 
-When you enable generated replies, configure a shared quota backend and set spending controls in your provider account. The request limit protects server work, the Kit quota counts model calls, and provider controls apply to actual account spend. Review the provider's enforcement and timing before enabling public traffic. [Limit public chat requests](#limit-public-chat-requests) · [Hosted model setup](advanced-setup.md#generated-answers) · [Model Studio budget management](https://www.alibabacloud.com/help/en/model-studio/budget-management)
+| Level | Protection and impact |
+| --- | --- |
+| **Required** | Keep the provider key in the private server runtime, separated from the source-capture build. Only people who administer the deployment should configure it. Keep the HTTPS origin and runtime access checks in place. The app bounds request size, rate limits model starts to five per minute and permits up to two active model calls per process. |
+| **Recommended** | Use a dedicated provider key with narrow permissions. For public traffic, apply an edge per-IP rate limit and configure provider spending controls or alerts. Public callers can exhaust an instance's local capacity. Distributed traffic can still incur charges. Verify how and when your provider enforces a spending limit, since some budgets only send alerts. |
+| **Optional** | Enable a shared quota to count calls across instances. Supabase and PostgreSQL quota can also reserve estimated cost before calls. Without a shared quota, limits apply to each process and reset on restart. Without a reservation budget, this app has no daily dollar cap. The provider dashboard tracks actual charges. Supabase question logging and deployment automation are separate opt-ins. |
+
+[Limit public chat requests](#limit-public-chat-requests) · [Hosted model setup](../README.md#ai-model-setup) · [Model Studio budget management](https://www.alibabacloud.com/help/en/model-studio/budget-management) · [OpenAI spend limits](https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform)
 
 | Quota backend | Setup and scope |
 | --- | --- |
-| Vercel Firewall SDK | For Hosted on Vercel production, create a Firewall rule using the `@vercel/firewall` condition and Rate Limit ID `portfolio-ai-qwen`. Set a request window, count and Deny action, then publish the rule. Enable Vercel system environment variables and redeploy. The rule counts model calls in one shared bucket per region. |
-| Supabase | For Next.js or Hosted, apply the quota migrations below in order and set server-side `PORTFOLIO_AI_QUOTA_SUPABASE_URL` and `PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY`. Hosted selects this backend when either scoped variable is present, so configure both together. It enforces minute and daily limits and reserves against a daily budget. |
+| Vercel Firewall SDK | For Hosted on Vercel production, set `PORTFOLIO_AI_QUOTA_BACKEND=vercel` in the runtime. Create a Firewall rule using the `@vercel/firewall` condition and Rate Limit ID `portfolio-ai-qwen`. Set a request window, count and Deny action, then publish the rule. Enable Vercel system environment variables and redeploy. The rule counts model calls in one shared bucket per region. |
+| Supabase | For Next.js or Hosted, apply the quota migrations below and set `PORTFOLIO_AI_QUOTA_SUPABASE_URL` and `PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY` in the server runtime. Configure both together. An incomplete connection stops model generation. Supabase enforces minute and daily limits and reserves against a daily budget. |
 | Dedicated PostgreSQL login | For Hosted, set `PORTFOLIO_HOSTED_QUOTA_DATABASE_URL` at runtime with a TLS-verified connection to the same quota function. Omit both Supabase REST variables. The same minute, daily, and USD reservation limits apply. |
+
+If `PORTFOLIO_AI_QUOTA_BACKEND` is unset, the presence of `PORTFOLIO_HOSTED_QUOTA_DATABASE_URL` selects PostgreSQL, even if the value is blank. Either scoped Supabase quota variable selects Supabase when PostgreSQL is absent. Configure a single database connection. Invalid or conflicting database settings prevent model calls and return cited excerpts when evidence exists. Omit the database variables or set `PORTFOLIO_AI_QUOTA_BACKEND=local` to use the built-in limits. Use `postgres` or `supabase` to select the corresponding database. When upgrading a Vercel SDK quota installation, set `vercel` to keep using its existing Firewall rule.
 
 For a shared Supabase project where Hosted exclusively serves the canonical quota, use the [optional quota role SQL](../supabase/hosted-quota-role.sql). It creates a role without a login, grants it access to the canonical reservation function, and revokes that function's grant from `service_role`. Preserve the legacy function's privileges and confirm both directions before cutover. Enable login and set a strong credential privately with your database administration tool. Set a connection string from the project dashboard with the dedicated username, using the project-qualified username on Supabase's shared pooler. If required, download the CA certificate from the database settings and pass the PEM as `PORTFOLIO_HOSTED_QUOTA_DATABASE_CA`. The adapter verifies the server TLS certificate and does not use named prepared statements. [Supabase PostgreSQL connections](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
@@ -69,11 +82,11 @@ For a new Supabase installation, apply the [quota schema](../supabase/migrations
 
 The Supabase migration enables row-level security and limits application grants. Set `PORTFOLIO_AI_QUOTA_PER_MINUTE`, `PORTFOLIO_AI_QUOTA_PER_DAY`, `PORTFOLIO_AI_DAILY_BUDGET_USD`, `PORTFOLIO_AI_INPUT_USD_PER_MILLION` and `PORTFOLIO_AI_OUTPUT_USD_PER_MILLION`. Use conservative rates for the highest possible input tier. Each call reserves against a conservative estimate of 100,000 input and 700 output tokens. The reservation ledger tracks estimated budget. The provider dashboard tracks usage and charges.
 
-Both Hosted and native generation reserve before making the provider call. Failed or cancelled calls can consume reservations. Safety refusals, clarifications and insufficient-evidence replies return before reservation. Local model preview uses the provider directly without the shared quota.
+With a shared quota configured, Hosted and native generation check it before making the provider call. Failed or cancelled calls can consume reservations. Safety refusals, clarifications and insufficient-evidence replies return before reservation. Local model preview uses the provider directly without the shared quota.
 
 Hosted answers with a cited excerpt when usable evidence exists and model quota or generation fails. Native Next.js responds with `429` for an exhausted model quota and `503` when the quota service is unavailable. Set `PORTFOLIO_AI_TIMING=1` to distinguish a model reply from an excerpt and see the fallback reason. [Verify optional model replies](evaluation.md#verify-optional-model-replies)
 
-For Qwen, select a regional Model Studio pay-as-you-go endpoint matching your key. Set `PORTFOLIO_AI_PROVIDER=qwen`, `QWEN_API_KEY`, `QWEN_BASE_URL` and `QWEN_MODEL`. Use the base URL ending in `/compatible-mode/v1`. Start with `QWEN_JSON_MODE=object` for `qwen3.7-flash`. Use `schema` with a compatible provider endpoint. The server validates structured output in both modes. For OpenAI or AI Gateway set `PORTFOLIO_AI_PROVIDER=openai` or `gateway`, the corresponding `OPENAI_API_KEY` or `AI_GATEWAY_API_KEY`, and optionally `PORTFOLIO_AI_MODEL`. Native generation also requires `PORTFOLIO_AI_MODEL_ENABLED=1`. To use an alternative model on a native public deployment, include its `provider/model` in `allowedPublicModels` and configure the applicable provider prices and quota.
+Set `PORTFOLIO_AI_PROVIDER=qwen` and `QWEN_API_KEY` for Qwen. The default is the Singapore Model Studio endpoint and `qwen3.7-flash`. Use a key for the same region as the endpoint. To choose another region or model, set `QWEN_BASE_URL` ending in `/compatible-mode/v1` and optionally `QWEN_MODEL`. Use `QWEN_JSON_MODE=object` for `qwen3.7-flash` or `schema` for an endpoint and model that accept structured output schemas. For OpenAI, set `PORTFOLIO_AI_PROVIDER=openai` and `OPENAI_API_KEY`. It defaults to `gpt-4o-mini` and supports `PORTFOLIO_AI_MODEL` as an override. To use AI Gateway, set `PORTFOLIO_AI_PROVIDER=gateway`, `AI_GATEWAY_API_KEY`, and `PORTFOLIO_AI_MODEL`. For another model on a native public deployment, add its `provider/model` to `allowedPublicModels`. [Model Studio base URLs](https://www.alibabacloud.com/help/en/model-studio/base-url)
 
 Tell visitors that generated replies send their question and selected public evidence to the chosen provider. For the native Next.js integration, also disclose that recent conversation turns included in the request are sent with the question.
 
@@ -99,7 +112,7 @@ Apply per-IP rate limits on the assistant deployment that receives chat requests
 
 For a native installation, apply limits to your configured chat route and, if you enable analytics, to its click route. The example uses `/api/studio-assistant` and `/api/studio-assistant/click`.
 
-On a single-rule Vercel plan, use the rule for per-IP protection and use Supabase for model quota if you enable generation. If your project uses its rule for the `portfolio-ai-qwen` SDK backend, apply a per-IP limit at another edge you control. Check the current rule allowance for your plan. [Vercel plan limits](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting#limits) · [SDK counting keys](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting-sdk#custom-rate-limit-keys)
+On a single-rule Vercel plan, use the rule for per-IP protection. You can add Supabase or a dedicated PostgreSQL login separately if you need a shared model quota. If your project uses its rule for the `portfolio-ai-qwen` SDK backend, apply a per-IP limit at another edge you control. Check the current rule allowance for your plan. [Vercel plan limits](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting#limits) · [SDK counting keys](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting-sdk#custom-rate-limit-keys)
 
 ## Optional Hosted question logging
 

@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { hostedModelEnvFile } from "./lib/hosted/model-env.mjs";
 import { embeddingTrace, retrievalMode } from "./lib/portfolio-chat/embedding-model.mjs";
 
 const mode = retrievalMode(process.env, "keyword");
@@ -23,7 +24,7 @@ const config: NextConfig = {
       ...(mode === "hybrid" ? hybridRuntimeFiles : []),
     ],
   },
-  outputFileTracingExcludes: { "/**": excludes },
+  outputFileTracingExcludes: { "/**": [...excludes, "./" + hostedModelEnvFile] },
 };
 
 export default config;

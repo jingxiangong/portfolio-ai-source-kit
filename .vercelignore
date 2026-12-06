@@ -1,0 +1,8 @@
+.env
+.env.*
+.portfolio-knowledge/
+exports/
+private/
+coverage/
+*.log
+*.tsbuildinfo

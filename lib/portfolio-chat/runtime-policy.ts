@@ -18,3 +18,20 @@ export function productionServicesAllowed(env: Environment): boolean {
 export function nativeServicesAllowed(request: Request, env: Environment): boolean {
   return productionServicesAllowed(env) || (!isVercelRuntime(env) && isLocalDevRequest(request, env));
 }
+
+export function modelQuotaBackend(env: Environment): "local" | "supabase" | "vercel" | "invalid" {
+  const backend = env.PORTFOLIO_AI_QUOTA_BACKEND?.trim();
+  if (backend === "local" || backend === "supabase" || backend === "vercel") return backend;
+  if (backend) return "invalid";
+  return env.PORTFOLIO_AI_QUOTA_SUPABASE_URL || env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY ? "supabase" : "local";
+}
+
+export function hostedModelQuotaBackend(env: Environment): ReturnType<typeof modelQuotaBackend> | "postgres" {
+  const selected = env.PORTFOLIO_AI_QUOTA_BACKEND?.trim();
+  const hasPostgres = env.PORTFOLIO_HOSTED_QUOTA_DATABASE_URL !== undefined;
+  if (selected === "postgres" || (!selected && hasPostgres)) {
+    return env.PORTFOLIO_AI_QUOTA_SUPABASE_URL || env.PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY ? "invalid" : "postgres";
+  }
+  if (selected === "supabase" && hasPostgres) return "invalid";
+  return modelQuotaBackend(env);
+}

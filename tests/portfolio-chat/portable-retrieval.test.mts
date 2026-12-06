@@ -149,6 +149,7 @@ test("compare Keyword and Hybrid excerpt retrieval on five rendered fictional po
     }
   })();
 
+  const configuredTelemetry = process.env.ORT_DISABLE_TELEMETRY;
   for (const mode of ["keyword", "hybrid"] as const) {
     await t.test(mode, async t => {
       const summary = { coreCorrect: 0, coreTotal: 0, cited: 0, clarified: 0, insufficient: 0, probeCited: 0, probeTotal: 0 };
@@ -219,6 +220,7 @@ test("compare Keyword and Hybrid excerpt retrieval on five rendered fictional po
           });
         }
       }
+      assert.equal(process.env.ORT_DISABLE_TELEMETRY, mode === "hybrid" ? configuredTelemetry ?? "1" : configuredTelemetry);
       t.diagnostic(`${mode}, Model Off: ${JSON.stringify(summary)}`);
       if (misses.length) t.diagnostic(`${mode} misses: ${JSON.stringify(misses)}`);
     });

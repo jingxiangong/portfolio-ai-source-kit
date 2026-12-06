@@ -1,4 +1,4 @@
-/** Bounds CPU and pending HTTP work within one process. Shared model cost is separately reserved. */
+/** Bounds the rate and concurrency of work within one process. */
 export function createRequestLimiter(perMinute: number, maxActive: number, now = Date.now) {
   let minute = -1;
   let requests = 0;
@@ -16,4 +16,8 @@ export function createRequestLimiter(perMinute: number, maxActive: number, now =
       active--;
     };
   };
+}
+
+export function createModelRequestLimiter(now = Date.now) {
+  return createRequestLimiter(5, 2, now);
 }
