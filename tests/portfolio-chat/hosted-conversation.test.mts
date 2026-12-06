@@ -130,7 +130,7 @@ test("Hosted generation reserves and calls the model once and excludes historica
   const fabricated = "The Lantern team tested the prototype with 99 visitors. HISTORY_MARKER";
   const { messages } = validateWidgetQuestion({ messages: [user("Tell me about Lantern."), assistant(fabricated), latest] }, corpus);
   const reply = createModelReply(corpus, {
-    PORTFOLIO_AI_PROVIDER: "qwen", QWEN_API_KEY: "fixture-only", QWEN_BASE_URL: "https://fixture.invalid/v1",
+    PORTFOLIO_AI_PROVIDER: "qwen", QWEN_API_KEY: "fixture-only",
     QWEN_JSON_MODE: "object", QWEN_MODEL: "qwen3.7-flash",
   }, config);
   let reserves = 0;

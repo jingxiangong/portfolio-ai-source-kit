@@ -1,6 +1,6 @@
 # Third-party notices
 
-The source kit relies on separately installed third-party packages. No dependency packages are bundled in this repository. Their maintainers retain their copyrights; consult each installed package's license and notices and audit transitive dependencies before redistributing a bundle. The Atlas lockfile records the tested versions.
+The source kit relies on separately installed third-party packages. No dependency packages are bundled in this repository. Their maintainers retain their copyrights; consult each installed package's license and notices and audit transitive dependencies before redistributing a bundle. The Kit and Atlas lockfiles record the tested versions.
 
 | Direct dependency | Declared license |
 | --- | --- |
@@ -12,6 +12,7 @@ The source kit relies on separately installed third-party packages. No dependenc
 | `lucide-react` | ISC |
 | `next`, `react`, `react-dom`, `react-markdown` | MIT |
 | `onnxruntime-node` | MIT |
+| `postgres` | Unlicense |
 | `remark-gfm`, `remark-parse`, `remark-mdx`, `unified`, `zod` | MIT |
 | `tsx`, `@types/node`, `@types/react`, `@types/react-dom` | MIT |
 

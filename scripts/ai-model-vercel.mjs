@@ -2,13 +2,14 @@ import { execFile } from "node:child_process";
 import { access } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
-import { promptForModel } from "./ai-model-local.mjs";
+import { debuglog, promisify } from "node:util";
+import { modelEnvironment, promptForModel } from "./ai-model-local.mjs";
 import { normalizePortfolioOrigin, readVercelLink, resolveSetupExecutable } from "./ai-model-targets.mjs";
 
 const kit = fileURLToPath(new URL("../", import.meta.url));
 const exec = promisify(execFile);
-const isolatedVariables = /^(?:OPENAI_API_KEY|QWEN_API_KEY|DASHSCOPE_API_KEY|AI_GATEWAY_API_KEY|SUPABASE_(?:SECRET_KEY|SERVICE_ROLE_KEY)|PORTFOLIO_.*(?:_KEY|_TOKEN)|PORTFOLIO_HOSTED_QUOTA_DATABASE_URL|PORTFOLIO_HOSTED_MODEL|PORTFOLIO_AI_PROVIDER|VERCEL_ORG_ID|VERCEL_PROJECT_ID)$/iu;
+const childProcessDebug = debuglog("child_process");
+const isolatedVariables = /^(?:OPENAI_API_KEY|QWEN_API_KEY|DASHSCOPE_API_KEY|AI_GATEWAY_API_KEY|SUPABASE_(?:SECRET_KEY|SERVICE_ROLE_KEY)|PORTFOLIO_.*(?:_KEY|_TOKEN)|PORTFOLIO_HOSTED_QUOTA_DATABASE_URL|PORTFOLIO_HOSTED_MODEL|PORTFOLIO_AI_PROVIDER|PORTFOLIO_AI_CUSTOM_BASE_URL|VERCEL_ORG_ID|VERCEL_PROJECT_ID|NODE_DEBUG(?:_NATIVE)?|NODE_OPTIONS|NODE_PATH|VERCEL_DEBUG|DEBUG)$/iu;
 
 async function vercelCommand(cwd, env) {
   if (process.platform !== "win32") {
@@ -29,6 +30,8 @@ async function vercelCommand(cwd, env) {
 export async function deployVercelModel({ provider, off = false, portfolioUrl } = {}, {
   cwd = kit, env = process.env, command = vercelCommand, prompt = promptForModel, run = exec, log = console.log,
 } = {}) {
+  // The parent Node process can log the complete env before the child starts.
+  if (childProcessDebug.enabled) throw new Error("Disable Node child-process debug logging and restart setup before deploying.");
   const link = await readVercelLink(cwd);
   if (!link) throw new Error("Run vercel link in the Source Kit folder and select your existing assistant project.");
   const origin = portfolioUrl === undefined ? undefined : normalizePortfolioOrigin(portfolioUrl);
@@ -38,8 +41,7 @@ export async function deployVercelModel({ provider, off = false, portfolioUrl } 
   if (origin) runtime.PORTFOLIO_SITE_ORIGIN = origin;
   if (!off) {
     const model = await prompt({ provider });
-    runtime.PORTFOLIO_AI_PROVIDER = model.provider;
-    runtime[model.keyName] = model.apiKey;
+    Object.assign(runtime, modelEnvironment(model, env));
   }
   const args = [...prefix, "deploy", "--yes", "--prod", "--skip-domain", "--archive=tgz",
     ...(origin ? ["--build-env", "PORTFOLIO_SITE_ORIGIN"] : []),
@@ -61,4 +63,5 @@ export async function deployVercelModel({ provider, off = false, portfolioUrl } 
   else log("Open the new deployment in Vercel and check /setup/ai-answers.");
   log(off ? "Confirm the candidate uses excerpts before promoting it in Vercel."
     : "Try a cited answer on the candidate before promoting it in Vercel.");
+  if (off) log("Revoke retired keys at the provider. Older deployments keep their saved credentials.");
 }

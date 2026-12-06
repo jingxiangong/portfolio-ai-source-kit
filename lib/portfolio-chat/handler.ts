@@ -1,9 +1,7 @@
 import "server-only";
 
 import { createHash, timingSafeEqual } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import path from "node:path";
-import { loadPortfolioCorpus } from "../portfolio-knowledge";
+import { loadNextPortfolioCorpus } from "../portfolio-knowledge";
 import { validateMessages } from "./core";
 import { configureModel, isDefaultPublicModel } from "./provider";
 import { isLocalDevRequest } from "./local-access";
@@ -76,8 +74,8 @@ export function createPortfolioChatHandler(config: PortfolioChatConfig) {
   } catch {
     return Response.json({ error: "Invalid request" }, { status: 400, headers });
   }
-  const latestUserMessage = [...messages].reverse().find(message => message.role === "user");
-  const guardianReply = latestUserMessage ? resolveGuardianReply(latestUserMessage.content, config.supportedLanguages?.[0], { ...config, languageTerms }) : null;
+  const latestQuestion = messages.at(-1)!.content;
+  const guardianReply = resolveGuardianReply(latestQuestion, config.supportedLanguages?.[0], { ...config, languageTerms });
   if (guardianReply) return Response.json({ answer: guardianReply.answer, language: guardianReply.language, sources: [], recommendations: [], claims: [], insufficient: guardianReply.insufficient ?? true, followUpQuestions: [] }, { headers });
   const started = performance.now();
   let providerModel: string | null = null;
@@ -89,8 +87,8 @@ export function createPortfolioChatHandler(config: PortfolioChatConfig) {
     analytics && session && recordEvent({ session_id: session.id, event_type: "chat", page_path: safePath, project_id: safeProject, question_category: category, answer_status: status, model: providerModel, input_tokens: usage?.inputTokens ?? null, output_tokens: usage?.outputTokens ?? null, latency_ms: Math.min(120000, Math.round(performance.now() - started)) }, analytics);
   try {
     const safeCorpus = await timing.measure("knowledge", async () => {
-      const corpus = await loadPortfolioCorpus();
-      return b2PublicCorpus(corpus, (await readFile(path.join(process.cwd(), ".next", "BUILD_ID"), "utf8")).trim(), config);
+      const { corpus, buildId } = await loadNextPortfolioCorpus();
+      return b2PublicCorpus(corpus, buildId, config);
     });
       let page;
       try { page = parsePageContext(pageContext, safeCorpus, config); } catch { return Response.json({ error: "Invalid page context" }, { status: 400, headers }); }
@@ -99,7 +97,7 @@ export function createPortfolioChatHandler(config: PortfolioChatConfig) {
       const language = config.supportedLanguages?.length && !config.supportedLanguages.includes(detected) ? (page?.lang ?? config.supportedLanguages[0]) : detected;
       let selection: ReturnType<typeof verifySelection> | undefined;
       try { if (selectionContext !== undefined) selection = verifySelection(selectionContext, safeCorpus, page); } catch { return Response.json({ error: "Invalid selection" }, { status: 400, headers }); }
-      const link = !selection && resolvePublishedLinkReply(safeCorpus, messages.at(-1)!.content, language, { config, page, messages });
+      const link = !selection && resolvePublishedLinkReply(safeCorpus, latestQuestion, language, { config, page, messages });
       if (link) {
         category = link.sources.some(source => source.projectId) ? "project" : "about";
         await log("answered");

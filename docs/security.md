@@ -22,9 +22,9 @@ Use a Vercel Hobby project for eligible personal, non-commercial use. Start with
 
 #### Guided CLI deployment
 
-Install Vercel CLI with `npm install -g vercel` and sign in with `vercel login`. Link a clean Source Kit folder to the **assistant** project with `vercel link`. Keep `PORTFOLIO_SITE_ORIGIN` and your approved-source settings in the Vercel project's environment variables. For a new project, you can pass its public site origin with `--portfolio-url https://your-portfolio.example`. From the linked folder, run `node scripts/setup-ai-model.mjs vercel`, choose Qwen or OpenAI, and enter the provider key at the hidden prompt. Vercel project environment variables can also reach the capture build, including credentials scoped to Production. [Vercel environment variables](https://vercel.com/docs/environment-variables)
+Install Vercel CLI with `npm install -g vercel` and sign in with `vercel login`. Link a clean Source Kit folder to the **assistant** project with `vercel link`. Keep `PORTFOLIO_SITE_ORIGIN` and your approved-source settings in the Vercel project's environment variables. For a new project, you can pass its public site origin with `--portfolio-url https://your-portfolio.example`. From the linked folder, run `node scripts/setup-ai-model.mjs vercel`, choose Qwen or OpenAI, and enter the provider key at the hidden prompt. Use a trusted terminal with Node child-process debugging and command tracing disabled. Vercel project environment variables can also reach the capture build, including credentials scoped to Production. [Vercel environment variables](https://vercel.com/docs/environment-variables)
 
-AI Model Setup creates a production-target candidate for manual promotion. Use Deployment Protection to restrict candidate access when testing with a real key. Open `/setup` and confirm the expected portfolio and model. Ask a question with a known source, open its citation, and check the provider dashboard for the call. Promote the candidate in the Vercel dashboard after verification. Repeat setup with a replacement key to rotate it. For excerpts, stage with `node scripts/setup-ai-model.mjs vercel --off`. If you supplied the public origin on the command line, include it each time. Older deployments retain their original settings. Revoke retired keys after promoting the replacement and review access to older deployment URLs. [Deployment Protection](https://vercel.com/docs/deployment-protection) · [Verify model replies](evaluation.md#verify-optional-model-replies)
+AI Model Setup creates a production-target candidate for manual promotion. Use Deployment Protection to restrict access to its generated URL when it contains a real key. Open `/setup` and confirm the expected portfolio and configured provider. To verify an actual generated reply, use a controlled test and account for provider charges. Promote the verified candidate in the Vercel dashboard. [Deployment Protection](https://vercel.com/docs/deployment-protection) · [Verify model replies](evaluation.md#verify-optional-model-replies)
 
 For a direct CLI setup, run the guided command again when a published portfolio change or Source Kit update needs a fresh snapshot. Repository builds and Deploy Hooks use project-level settings. Their deployments do not carry keys passed to an earlier candidate. For manual control over production domains, you can turn off **Auto-assign Custom Production Domains** under **Settings → Environments → Production → Branch Tracking** and promote a verified candidate yourself. [Vercel production promotion](https://vercel.com/docs/deployments/promoting-a-deployment#staging-and-promoting-a-production-deployment)
 
@@ -51,6 +51,12 @@ If you already use the Advanced workflow, keep deploying with it to preserve the
 Open `/setup` on the generated URL to check this production-target deployment before switching domains. Promote the deployment after verification. [Staged production deployment](https://vercel.com/docs/cli/deploy#skip-domain)
 
 For this workflow, use the same runtime-only deployment command when releasing updates or refreshing knowledge. The runtime flags apply to that deployment. Ordinary Git and Deploy Hook builds in a project configured for excerpts continue to serve excerpts.
+
+### Rotate or retire model credentials
+
+1. **Rotate.** Repeat setup with the replacement key. On Vercel, verify the candidate and promote it. Include `--portfolio-url` again if you supplied it before. On a self-hosted server, restart each instance so it loads the new settings. Revoke the old key at its provider after the replacement is live. Revoke a suspected compromised key immediately.
+2. **Turn generation off.** On Vercel, stage an excerpt candidate with `node scripts/setup-ai-model.mjs vercel --off`, check its answer mode and promote it. On a self-hosted server, use `node scripts/setup-ai-model.mjs local --off` or set `PORTFOLIO_HOSTED_MODEL=0` in the runtime, then restart each instance. For Native production, set `PORTFOLIO_AI_MODEL_ENABLED=0` in the private runtime and restart. Local `--off` leaves saved keys in the dotenv file. Revoke retired keys and remove their entries from local files or the runtime secret store when turning generation off permanently.
+3. **Review older deployments.** Vercel keeps each deployment's original runtime settings, including deployments reachable by a generated URL and versions you can roll back to. Protect retained old URLs or remove deployments you no longer need. Verify that unauthenticated requests to retained generated URLs are denied. Provider revocation stops old deployments from using the retired key even if an old URL remains reachable. [Vercel deployment protection](https://vercel.com/docs/deployment-protection) · [Vercel environment variable changes](https://vercel.com/docs/environment-variables/managing-environment-variables)
 
 ### Withdraw an approved page
 
@@ -90,6 +96,12 @@ Set `PORTFOLIO_AI_PROVIDER=qwen` and `QWEN_API_KEY` for Qwen. The default is the
 
 Tell visitors that generated replies send their question and selected public evidence to the chosen provider. For the native Next.js integration, also disclose that recent conversation turns included in the request are sent with the question.
 
+### Custom OpenAI-compatible provider
+
+For Hosted, use the guided `--provider custom` option or set `PORTFOLIO_HOSTED_MODEL=1`, `PORTFOLIO_AI_PROVIDER=custom`, `PORTFOLIO_AI_CUSTOM_BASE_URL`, `PORTFOLIO_AI_MODEL` and `PORTFOLIO_AI_CUSTOM_API_KEY` in the private runtime. Keep the provider key out of the Base URL and Model ID fields. Prefer a dedicated key with narrow permissions.
+
+Use a trusted public HTTPS hostname that resolves to public IPv4 addresses. Use the default HTTPS port (443) and the provider's API base path that precedes `/chat/completions`. The selected model must accept Chat Completions requests with structured JSON Schema output. Hosted validates the outbound destination for Custom and overridden Qwen endpoints. A rejected endpoint or generation failure can return a cited excerpt when evidence is available. The chosen provider receives its key, the visitor's question and selected public evidence. Review the endpoint's data handling before enabling it for visitors.
+
 ### Upgrade existing Supabase quota and analytics
 
 Apply the [name migration](../supabase/migrations/202611300001_portfolio_ai_analytics_rename.sql) before deploying the updated server. If the database has the original schema and is missing `202611290001`, apply the [quota permissions migration](../supabase/migrations/202611290001_portfolio_ai_quota_grants.sql) first. Repeat the steps for each project if quota and analytics use separate Supabase projects.
@@ -101,6 +113,8 @@ Coordinate the rename and redeploy in one maintenance window. Previous deploymen
 ## Control access to the native Next.js integration
 
 Local browser access requires the loopback-bound dev script and `PORTFOLIO_AI_LOCAL_DEV=1`. Keep the optional evaluation bearer token of at least 32 characters on the server. Public deployment requires `PORTFOLIO_AI_PUBLIC_ENABLED=1`, an exact HTTPS `PORTFOLIO_AI_PUBLIC_ORIGIN` and the configured abuse controls. Use the origin check for browser traffic and apply authentication or edge controls where your deployment needs them.
+
+Supply production model and database credentials only to the running Native server. The Native publisher and Next.js can read dotenv files and inherited environment variables during the build. Use an isolated build workspace and environment that contain only build settings. Treat `.env.local` created by `local --native` as a loopback-development file for disposable test keys and keep it out of the production build workspace. The browser's restricted environment protects the capture subprocess. Runtime credential isolation is configured at the host.
 
 For Vercel Preview, use an isolated project and enable platform Deployment Protection before enabling `PORTFOLIO_AI_PROTECTED_PREVIEW=1`. Verify unauthenticated requests to the actual preview URL and aliases are denied, then verify origin validation and cited excerpts. Atlas adds basic response headers in its Next config. Chat and click requests also use an origin-only referrer so protected page paths and queries stay out of their referrer headers.
 

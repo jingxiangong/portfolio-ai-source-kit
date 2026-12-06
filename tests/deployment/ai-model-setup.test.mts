@@ -76,6 +76,29 @@ test("Rerunning local BYOK replaces the selected key and --off disables its mode
   assert.equal(run("--off", "--provider", "openai").status, 1);
 });
 
+test("Local Custom saves only to the Hosted runtime file and rejects credentials as Model IDs", async t => {
+  const target = await mkdtemp(join(tmpdir(), "portfolio-ai-byok-custom-"));
+  t.after(() => rm(target, { recursive: true, force: true }));
+  await writeFile(join(target, "package.json"), "{}");
+  const filePath = join(target, hostedModelEnvFile);
+  const model = { provider: "custom", baseUrl: "https://models.example.com/v1/", modelId: "example/model-1", apiKey: "custom-test-canary" };
+  assert.equal(await saveLocalModel(target, model), "Custom");
+  const saved = await readFile(filePath, "utf8");
+  assert.deepEqual(parseEnv(saved), {
+    PORTFOLIO_HOSTED_MODEL: "1", PORTFOLIO_AI_PROVIDER: "custom", PORTFOLIO_AI_CUSTOM_API_KEY: model.apiKey,
+    PORTFOLIO_AI_CUSTOM_BASE_URL: "https://models.example.com/v1", PORTFOLIO_AI_MODEL: model.modelId,
+  });
+  await assert.rejects(saveLocalModel(target, model, { native: true }), /Hosted setup only/u);
+  await assert.rejects(stat(join(target, ".env.local")), { code: "ENOENT" });
+  await assert.rejects(saveLocalModel(target, { ...model, modelId: model.apiKey }), {
+    message: "Enter a valid Model ID without credentials.",
+  });
+  await assert.rejects(saveLocalModel(target, { ...model, apiKey: "another-custom-canary", modelId: model.apiKey }), {
+    message: "Enter a valid Model ID without credentials.",
+  });
+  assert.equal(await readFile(filePath, "utf8"), saved);
+});
+
 test("Local BYOK refuses to save a key to an unignored or tracked file", async (t) => {
   const target = await mkdtemp(join(tmpdir(), "portfolio-ai-byok-git-"));
   t.after(() => rm(target, { recursive: true, force: true }));

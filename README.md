@@ -4,7 +4,7 @@
 
 Add a chat assistant to an existing portfolio. The assistant reads your published pages and gives visitors answers with links to the sources. The Hosted assistant runs in a separate Vercel project and connects to your portfolio with a script.
 
-[Source Kit v1.2.11 release and downloads](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/tag/v1.2.11)
+[Source Kit v1.2.12 release and downloads](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/tag/v1.2.12)
 
 ## Quick Start
 
@@ -12,9 +12,9 @@ Add a chat assistant to an existing portfolio. The assistant reads your publishe
 
 Use a public HTTPS portfolio that allows custom scripts and embedded frames. This setup starts with Standard Search (Keyword Search) and Content-based Answers (Extractive Answers) with citations. It requires no database or model API key.
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fvincentlow02%2Fportfolio-ai-source-kit%2Ftree%2Frelease-v1.2.11&project-name=portfolio-ai-assistant&repository-name=portfolio-ai-assistant&env=PORTFOLIO_SITE_ORIGIN&envDescription=Enter%20your%20final%20public%20HTTPS%20portfolio%20origin%2C%20with%20no%20page%20path.)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fvincentlow02%2Fportfolio-ai-source-kit%2Ftree%2Frelease-v1.2.12&project-name=portfolio-ai-assistant&repository-name=portfolio-ai-assistant&env=PORTFOLIO_SITE_ORIGIN&envDescription=Enter%20your%20final%20public%20HTTPS%20portfolio%20origin%2C%20with%20no%20page%20path.)
 
-1. Select **Deploy with Vercel** to install the `v1.2.11` Hosted assistant. Choose your Vercel scope and create the repository when prompted. Set `PORTFOLIO_SITE_ORIGIN` to the final public HTTPS origin, such as `https://www.example.com`. Include `www` if your site redirects there. Omit the page path, port, query and fragment.
+1. Select **Deploy with Vercel** to install the `v1.2.12` Hosted assistant. Choose your Vercel scope and create the repository when prompted. Set `PORTFOLIO_SITE_ORIGIN` to the final public HTTPS origin, such as `https://www.example.com`. Include `www` if your site redirects there. Omit the page path, port, query and fragment.
 2. Open `/setup` on the new assistant's public domain. Review the pages your assistant uses and open the preview. Ask about a fact on one of those pages and open the citation to check it.
 3. Follow the website installation instructions on `/setup`. If you see **Add to your website**, open it for instructions for your website platform. Copy the script into your portfolio's custom code or before `</body>`. Publish your portfolio, open it in a private window, and verify the chat and citation.
 
@@ -24,10 +24,10 @@ For questions about the portfolio owner, optionally set `PORTFOLIO_HOSTED_OWNER_
 
 ### Install into Next.js
 
-For the React panel and server routes in a Next.js App Router portfolio, run the native Registry installer from your app's root. This command uses the `v1.2.11` release tag. To upgrade, use the verified ref for the release you choose. [Release verification](https://github.com/vincentlow02/portfolio-ai-source-kit/actions/workflows/verify.yml?query=branch%3Arelease-v1.2.11)
+For the React panel and server routes in a Next.js App Router portfolio, run the native Registry installer from your app's root. This command uses the `v1.2.12` release tag. To upgrade, use the verified ref for the release you choose. [Release verification](https://github.com/vincentlow02/portfolio-ai-source-kit/actions/workflows/verify.yml?query=branch%3Arelease-v1.2.12)
 
 ```sh
-npx -y shadcn@4.23.0 add "vincentlow02/portfolio-ai-source-kit/portfolio-ai#v1.2.11"
+npx -y shadcn@4.23.0 add "vincentlow02/portfolio-ai-source-kit/portfolio-ai#v1.2.12"
 ```
 
 Review the [file targets](registry.json) before installing. Once the Registry adds the files and dependencies, follow steps 3–6 of the integration guide to connect your layout, select public sources, and test locally. The tested baseline is Node 24, Next 16, and React 19. [Integration guide](docs/integration.md#install-into-an-existing-host) · [Panel customization](components/portfolio-chat/UI_CUSTOMIZATION.md)
@@ -52,11 +52,13 @@ Open **AI-generated Answers** from your assistant's `/setup` page and choose a p
 
 **Self-hosted.** Run `node scripts/setup-ai-model.mjs` in the Source Kit folder to choose a provider and save the key to the Git-ignored `.env.portfolio-ai`. Set `PORTFOLIO_AI_DEPLOYMENT=production` in the server environment and restart. The server can reuse the existing knowledge snapshot. If you previously saved a Hosted model key in `.env.local`, move it to the private runtime before the next Hosted build. For a local test, use the loopback chat preview. [Local model preview](docs/integration.md#preview-a-model-locally)
 
-**Native Next.js.** In the host's private runtime, set `PORTFOLIO_AI_MODEL_ENABLED=1`, `PORTFOLIO_AI_PROVIDER=qwen` or `openai`, and the corresponding `QWEN_API_KEY` or `OPENAI_API_KEY`. For local native development, run `node scripts/setup-ai-model.mjs local "/path/to/app" --native` from the Source Kit folder, using your host app path. The Registry installs the native integration files. Download the [Source Kit release](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/tag/v1.2.11) for the CLI. Keep the host's existing access settings. [Native access requirements](docs/security.md#control-access-to-the-native-nextjs-integration)
+**Custom OpenAI-compatible provider.** For Hosted, run `node scripts/setup-ai-model.mjs vercel --provider custom` on Vercel or `node scripts/setup-ai-model.mjs local --provider custom` for self-hosting. Enter the provider's HTTPS Base URL, Model ID and dedicated API key when prompted. The model must support Chat Completions with structured JSON Schema output. [Custom provider requirements](docs/security.md#custom-openai-compatible-provider)
+
+**Native Next.js.** In the host's private runtime, set `PORTFOLIO_AI_MODEL_ENABLED=1`, `PORTFOLIO_AI_PROVIDER=qwen` or `openai`, and the corresponding `QWEN_API_KEY` or `OPENAI_API_KEY`. Keep production keys out of the build workspace and environment. For loopback development, run `node scripts/setup-ai-model.mjs local "/path/to/app" --native` with a separate test key. The Registry installs the native integration files. Download the Source Kit release for the CLI. Keep the host's existing access settings. [Source Kit release](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/tag/v1.2.12) · [Native access and credential isolation](docs/security.md#control-access-to-the-native-nextjs-integration)
 
 GitHub Actions, Supabase, shared quotas and custom budgets are optional. Basic protection limits model calls per server instance. For public traffic, add an edge rate limit and review your provider's spending controls. [Required, recommended and optional protections](docs/security.md#protect-requests-and-model-spending)
 
-To rotate a key, repeat the setup command with the replacement key and verify a cited answer. To turn generation off, run `node scripts/setup-ai-model.mjs vercel --off` for a new Vercel candidate, or `node scripts/setup-ai-model.mjs local --off` and restart your self-hosted assistant. For native Next.js, use `node scripts/setup-ai-model.mjs local "/path/to/app" --native --off` from the Source Kit folder during local development or set `PORTFOLIO_AI_MODEL_ENABLED=0` in the deployed runtime. If you passed `--portfolio-url` on Vercel, include it for each rotation or off candidate. Verify the new answer mode and promote the Vercel candidate when ready. Older Vercel deployment URLs can still use their saved keys. Revoke retired keys once your replacement or excerpt deployment is live.
+To rotate a key, repeat setup with the replacement. To return to excerpts, stage a Vercel candidate with `node scripts/setup-ai-model.mjs vercel --off` or run `node scripts/setup-ai-model.mjs local --off` and restart your self-hosted assistant. For Native development, pass `--native --off` to local setup and restart. For Native production, set `PORTFOLIO_AI_MODEL_ENABLED=0` in the runtime and restart. Local `--off` keeps the saved key. Once the replacement or excerpt deployment is live, revoke retired keys at the provider and review access to older deployment URLs. [Rotation and retirement steps](docs/security.md#rotate-or-retire-model-credentials)
 
 ## Advanced Setup
 
@@ -88,7 +90,7 @@ Keep API keys and database credentials in the protected server runtime. For the 
 
 ## Supported Providers and Limitations
 
-AI Model Setup supports Qwen via Model Studio and OpenAI. The default models are `qwen3.7-flash` and `gpt-4o-mini` respectively. The Advanced workflow also supports Vercel AI Gateway. Compatibility for custom model IDs varies by provider, region and structured-output support. [Provider settings](docs/security.md#protect-requests-and-model-spending)
+AI Model Setup supports Qwen via Model Studio and OpenAI. The default models are `qwen3.7-flash` and `gpt-4o-mini` respectively. Hosted also supports an optional Custom OpenAI-compatible provider, and the Advanced workflow supports Vercel AI Gateway. Compatibility for model IDs varies by provider, region and structured-output support. [Provider settings](docs/security.md#protect-requests-and-model-spending)
 
 Enhanced Search can help with paraphrases and cross-language queries. Retrieval can still miss relevant passages. Embeddings increase build size, and the first Hybrid Search request on a new instance can be slower. Large portfolios may need a curated source list to stay within discovery and hosting limits. Check the indexed page count, cited answers, and cold-start latency before using Enhanced Search publicly. [Source selection and size limits](docs/integration.md#hosting-limits-and-retrieval)
 

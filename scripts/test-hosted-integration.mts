@@ -107,7 +107,7 @@ async function withHosted(mode: {
   retrieval?: "keyword";
   quota?: "unavailable" | "single";
   firewall?: "ready" | "missing" | "unavailable";
-  byok?: "qwen" | "openai";
+  byok?: "qwen" | "openai" | "custom";
   providerUnavailable?: boolean;
   withoutCredentials?: boolean;
   questionLog?: "enabled" | "preview" | "legacy";
@@ -145,7 +145,13 @@ async function withHosted(mode: {
       if (/^(?:QWEN_|PORTFOLIO_AI_QUOTA_|PORTFOLIO_AI_(?:DAILY_BUDGET|(?:INPUT|OUTPUT)_USD))/u.test(name)) delete processEnv[name];
     }
     processEnv.PORTFOLIO_AI_PROVIDER = mode.byok;
-    processEnv[mode.byok === "qwen" ? "QWEN_API_KEY" : "OPENAI_API_KEY"] = "fixture-only";
+    if (mode.byok === "custom") {
+      processEnv.PORTFOLIO_AI_CUSTOM_BASE_URL = "https://custom-model.fixture.invalid/v1";
+      processEnv.PORTFOLIO_AI_MODEL = "fixture-custom-model-v1";
+      processEnv.PORTFOLIO_AI_CUSTOM_API_KEY = "fixture-custom-secret-key";
+    } else {
+      processEnv[mode.byok === "qwen" ? "QWEN_API_KEY" : "OPENAI_API_KEY"] = "fixture-only";
+    }
     processEnv.VERCEL = "1";
     processEnv.VERCEL_ENV = "production";
   }
@@ -252,12 +258,13 @@ async function readSetupPage(base: string, path = "/setup") {
   if (path !== "/setup") assert.match(page, /<a\b[^>]*\bhref="\/setup"[^>]*>\s*Back to setup\s*<\/a>/u, path);
   assert.doesNotMatch(page, /<details\b/u, path);
   assert.doesNotMatch(page, /fixture-only|sb_secret_|sk-sp-fixture-token-plan|atlas-model\.invalid|fixture\.supabase\.co|assistant-fixture\.vercel\.app|visitor@example\.test|inputTokens|outputTokens/u);
+  assert.doesNotMatch(page, /fixture-custom-secret-key|fixture-custom-model-v1|custom-model\.fixture\.invalid/u);
   assert.doesNotMatch(page, revokedCredential);
   return page;
 }
 
 async function verifySetupModel(base: string, calls: () => Promise<string[]>,
-  expected: "off" | "not-configured" | "configured", provider: "qwen" | "openai" = "qwen", guideRef = "v1.2.11") {
+  expected: "off" | "not-configured" | "configured", provider: "qwen" | "openai" = "qwen", guideRef = "v1.2.12") {
   const before = await calls();
   const [page, aiSetup, openAISetup] = await Promise.all([
     readSetupPage(base), readSetupPage(base, "/setup/ai-answers"), readSetupPage(base, "/setup/ai-answers?provider=openai"),
@@ -353,6 +360,36 @@ try {
       console.log(`Hosted ${provider} BYOK generated a cited answer with only a provider key.`);
     });
   }
+
+  await withHosted({ model: "1", byok: "custom", timing: true }, async (base, calls, timings) => {
+    assert.match(await readSetupPage(base), /data-model-status="configured"/u);
+    assert.match(await readSetupPage(base, "/setup/ai-answers?provider=custom"), /OpenAI.compatible/iu);
+    assert.deepEqual(await calls(), [], "Setup must not contact the Custom provider");
+    const result = await ask(base, "How did Lantern test tactile signs?");
+    assert.equal(result.status, 200);
+    assert.deepEqual((await result.json()).sources, [{ section: "Research", href: origin + "/work/lantern#research" }]);
+    assert.deepEqual(await calls(), ["custom"]);
+    assert.deepEqual(await hostedOutcomes(timings, 1), [[200, "model", "answered", null]]);
+  });
+
+  await withHosted({ model: "1", byok: "custom", overrides: { TEST_ATLAS_CUSTOM_ECHO: "1" } }, async (base, calls) => {
+    const result = await ask(base, "How did Lantern test tactile signs?");
+    assert.equal(result.status, 200);
+    const body = await result.json();
+    assert.equal(body.answer, article);
+    assert.equal(body.excerptFallback, true);
+    assert.doesNotMatch(JSON.stringify(body), /fixture-custom-secret-key/u);
+    assert.deepEqual(await calls(), ["custom"]);
+  });
+
+  await withHosted({ model: "1", byok: "custom", overrides: { PORTFOLIO_AI_MODEL: "fixture-custom-secret-key" } }, async (base, calls) => {
+    assert.match(await readSetupPage(base), /data-model-status="not-configured"/u);
+    await readSetupPage(base, "/setup/ai-answers?provider=custom");
+    const result = await ask(base, "How did Lantern test tactile signs?");
+    assert.equal(result.status, 200);
+    assert.equal((await result.json()).answer, article);
+    assert.deepEqual(await calls(), []);
+  });
 
   await withHosted({ quota: "unavailable" }, async (base, calls) => {
     const snapshot = join(fixture, ".portfolio-knowledge/hosted.json");

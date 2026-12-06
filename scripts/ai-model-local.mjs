@@ -5,21 +5,26 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
+import { parseEnv } from "node:util";
 import { hostedModelEnvFile } from "../lib/hosted/model-env.mjs";
+import { containsModelCredential, parseModelBaseUrl, validatedModelId } from "../lib/portfolio-chat/model-settings.mjs";
 import { resolveSetupExecutable } from "./ai-model-targets.mjs";
 
 const providers = {
   qwen: { label: "Qwen", keyName: "QWEN_API_KEY" },
   openai: { label: "OpenAI", keyName: "OPENAI_API_KEY" },
+  custom: { label: "Custom", keyName: "PORTFOLIO_AI_CUSTOM_API_KEY" },
 };
 
-function validateProvider(provider) {
-  if (!Object.hasOwn(providers, provider)) throw new Error("Choose Qwen or OpenAI.");
+function validateProvider(provider, native = false) {
+  if (provider === "custom" && native) throw new Error("Custom Provider is available for Hosted setup only.");
+  if (!Object.hasOwn(providers, provider)) throw new Error("Choose Qwen or OpenAI, or use --provider custom for Hosted setup.");
   return providers[provider];
 }
 
 function validateKey(provider, apiKey) {
-  if (typeof apiKey !== "string" || !/^[a-z0-9._+/=-]{1,512}$/iu.test(apiKey)) {
+  const token = provider === "custom" ? /^[a-z0-9._~+/=-]{1,512}$/iu : /^[a-z0-9._+/=-]{1,512}$/iu;
+  if (typeof apiKey !== "string" || !token.test(apiKey)) {
     throw new Error("Enter a valid API key.");
   }
   if (provider === "qwen" && apiKey.startsWith("sk-sp-")) {
@@ -27,8 +32,23 @@ function validateKey(provider, apiKey) {
   }
 }
 
-export async function promptForModel({ provider } = {}) {
-  if (provider !== undefined) validateProvider(provider);
+export function modelEnvironment({ provider, apiKey, baseUrl, modelId }, knownEnv = process.env) {
+  const { keyName } = validateProvider(provider);
+  validateKey(provider, apiKey);
+  const settings = { PORTFOLIO_AI_PROVIDER: provider, [keyName]: apiKey };
+  if (provider !== "custom") return settings;
+
+  const url = parseModelBaseUrl(baseUrl, true);
+  if (!url || containsModelCredential(url.href, knownEnv) || containsModelCredential(url.href, settings)) {
+    throw new Error("Enter a public HTTPS API base URL on the default port without credentials.");
+  }
+  const name = validatedModelId(modelId, knownEnv);
+  if (!name || !validatedModelId(name, settings)) throw new Error("Enter a valid Model ID without credentials.");
+  return { ...settings, PORTFOLIO_AI_CUSTOM_BASE_URL: url.href.replace(/\/+$/u, ""), PORTFOLIO_AI_MODEL: name };
+}
+
+export async function promptForModel({ provider, native = false } = {}) {
+  if (provider !== undefined) validateProvider(provider, native);
   const { stdin, stdout } = process;
   if (!stdin.isTTY || !stdout.isTTY) {
     throw new Error("Run AI Model Setup in an interactive terminal to enter your key securely.");
@@ -46,23 +66,36 @@ export async function promptForModel({ provider } = {}) {
   prompt.on("SIGINT", () => abort.abort());
   prompt.on("close", () => abort.abort());
   const options = { signal: abort.signal };
+  const readHidden = async label => {
+    stdout.write(label);
+    hidden = true;
+    try { return (await prompt.question("", options)).trim(); }
+    finally {
+      hidden = false;
+      stdout.write("\n");
+    }
+  };
 
   try {
     if (provider === undefined) {
       const choice = (await prompt.question("Select [1] Qwen or [2] OpenAI (default: 1): ", options)).trim().toLowerCase();
       provider = ({ "": "qwen", 1: "qwen", 2: "openai" })[choice] ?? choice;
     }
-    const { label, keyName } = validateProvider(provider);
-    stdout.write(`${label} API key (hidden): `);
-    hidden = true;
-    const apiKey = (await prompt.question("", options)).trim();
-    validateKey(provider, apiKey);
-    return { provider, keyName, apiKey };
+    const { label, keyName } = validateProvider(provider, native);
+    const model = { provider, keyName };
+    if (provider === "custom") {
+      model.baseUrl = await readHidden("HTTPS API base URL (hidden): ");
+      if (!parseModelBaseUrl(model.baseUrl, true)) throw new Error("Enter a public HTTPS API base URL on the default port.");
+      model.modelId = await readHidden("Model ID (hidden): ");
+      if (!validatedModelId(model.modelId, process.env)) throw new Error("Enter a valid Model ID without credentials.");
+    }
+    model.apiKey = await readHidden(`${label} API key (hidden): `);
+    modelEnvironment(model);
+    return model;
   } catch (error) {
     if (abort.signal.aborted) throw new Error("AI Model Setup cancelled.");
     throw error;
   } finally {
-    if (hidden) stdout.write("\n");
     prompt.close();
   }
 }
@@ -116,12 +149,10 @@ export async function saveLocalModel(destination, model, { native = false, off =
   const settings = { [native ? "PORTFOLIO_AI_MODEL_ENABLED" : "PORTFOLIO_HOSTED_MODEL"]: off ? "0" : "1" };
   let label;
   if (!off) {
-    const { provider, apiKey } = model.apiKey === undefined ? await promptForModel(model) : model;
-    const selected = validateProvider(provider);
-    validateKey(provider, apiKey);
-    settings.PORTFOLIO_AI_PROVIDER = provider;
-    settings[selected.keyName] = apiKey;
-    label = selected.label;
+    const chosen = model.apiKey === undefined ? await promptForModel({ ...model, native }) : model;
+    label = validateProvider(chosen.provider, native).label;
+    const knownEnv = chosen.provider === "custom" ? { ...process.env, ...parseEnv(prior) } : process.env;
+    Object.assign(settings, modelEnvironment(chosen, knownEnv));
   }
   const current = prior.replace(assignment, (line, name) => Object.hasOwn(settings, name) ? "" : line);
   const newline = prior.includes("\r\n") ? "\r\n" : "\n";

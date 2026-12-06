@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 
 globalThis.fetch = async (input, init) => {
   const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
-  assert.equal(url.hostname, "preview-fixture.invalid");
+  assert.equal(url.hostname, "dashscope-intl.aliyuncs.com");
   const request = JSON.parse(init.body);
   const prompt = request.messages.find(message => message.role === "system").content;
   const question = request.messages.at(-1).content;

@@ -29,7 +29,7 @@ test("Hosted build refuses runtime credentials in its environment or Next dotenv
   t.after(() => rm(directory, { recursive: true, force: true }));
   const buildsWithSecret = { message: /Keep model API keys out of the Hosted build/u };
   for (const name of [
-    "OPENAI_API_KEY", "QWEN_API_KEY", "AI_GATEWAY_API_KEY", "DASHSCOPE_API_KEY",
+    "OPENAI_API_KEY", "QWEN_API_KEY", "AI_GATEWAY_API_KEY", "PORTFOLIO_AI_CUSTOM_API_KEY", "DASHSCOPE_API_KEY",
     "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY", "PORTFOLIO_AI_ACCESS_TOKEN",
     "PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY", "PORTFOLIO_AI_ANALYTICS_SUPABASE_SECRET_KEY",
     "PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_SECRET_KEY", "PORTFOLIO_HOSTED_QUOTA_DATABASE_URL",
@@ -44,4 +44,27 @@ test("Hosted build refuses runtime credentials in its environment or Next dotenv
     await writeFile(path, "PORTFOLIO_HOSTED_QUESTION_LOG_SUPABASE_SECRET_KEY=\n");
   }
   await assertHostedModelBuildEnvironment({ PORTFOLIO_AI_PROVIDER: "openai", PORTFOLIO_SITE_ORIGIN: "https://portfolio.example" }, directory);
+});
+
+test("Hosted loads Custom settings only from the selected private runtime and preserves a forced off", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "portfolio-hosted-custom-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, hostedModelEnvFile);
+  const custom = {
+    PORTFOLIO_HOSTED_MODEL: "1", PORTFOLIO_AI_PROVIDER: "custom",
+    PORTFOLIO_AI_CUSTOM_BASE_URL: "https://models.example/v1", PORTFOLIO_AI_MODEL: "team/model",
+    PORTFOLIO_AI_CUSTOM_API_KEY: "custom-fixture-secret",
+  };
+  const dotenv = Object.entries(custom).map(([name, value]) => `${name}=${value}`).join("\n");
+  await writeFile(file, dotenv);
+  assert.deepEqual(await loadHostedModelEnvironment({}, directory), custom);
+  await assertHostedModelBuildEnvironment({}, directory);
+  const disabled = { PORTFOLIO_HOSTED_MODEL: "0" };
+  const deployed = { VERCEL_ENV: "production" };
+  assert.equal(await loadHostedModelEnvironment(disabled, directory), disabled);
+  assert.equal(await loadHostedModelEnvironment(deployed, directory), deployed);
+  await writeFile(file, dotenv.replace("PORTFOLIO_AI_PROVIDER=custom", "PORTFOLIO_AI_PROVIDER=openai"));
+  const switched = await loadHostedModelEnvironment({ PORTFOLIO_AI_MODEL: "explicit-openai-model" }, directory);
+  assert.equal(switched.PORTFOLIO_AI_CUSTOM_BASE_URL, undefined);
+  assert.equal(switched.PORTFOLIO_AI_MODEL, "explicit-openai-model");
 });

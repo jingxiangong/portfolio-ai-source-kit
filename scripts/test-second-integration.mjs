@@ -14,7 +14,7 @@ const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([key])
 const env = { ...fixtureEnv, PORTFOLIO_AI_PUBLIC_ENABLED: "0", PORTFOLIO_AI_LOCAL_DEV: "1", PORTFOLIO_AI_LOOPBACK_BOUND: "1",
   PORTFOLIO_AI_DEPLOYMENT: "production", PORTFOLIO_AI_MODEL_ENABLED: "1",
   PORTFOLIO_AI_ACCESS_TOKEN: "second-fixture-no-external-access-token", PORTFOLIO_AI_PROVIDER: "qwen", QWEN_MODEL: "qwen3.7-flash",
-  QWEN_JSON_MODE: "schema", QWEN_BASE_URL: "https://second-model.invalid/v1", QWEN_API_KEY: "fixture-only",
+  QWEN_JSON_MODE: "schema", QWEN_API_KEY: "fixture-only",
   PORTFOLIO_AI_QUOTA_SUPABASE_URL: "https://second-quota-fixture.supabase.co",
   PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY: "sb_secret_second_quota_fixture", PORTFOLIO_AI_QUOTA_PER_MINUTE: "10",
   PORTFOLIO_AI_QUOTA_PER_DAY: "20", PORTFOLIO_AI_DAILY_BUDGET_USD: "2", PORTFOLIO_AI_INPUT_USD_PER_MILLION: "1",

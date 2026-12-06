@@ -37,7 +37,7 @@ test("unsupported participant names do not reserve model quota",async()=>{
   {access:"public",format:"rendered",page:{url:"/work/lantern",title:"Lantern",language:"en",kind:"case-study",projectId:"lantern"},sections:[{title:"Storage",anchor:"storage",text:"The application saves the recorded stories locally for offline playback."},{title:"Construction",anchor:"construction",text:"The early model used recycled cardboard and wooden panels."}]},
  ],"comparison-name-regression",async()=>{});
  let reservations=0;
- const model=createModelReply(fixture,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+ const model=createModelReply(fixture,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
  const reply=await model(query("Compare Harbor and Orchard study participant names."),"en",undefined,{reserve:async()=>{reservations++;return false;}});
  assert.deepEqual(reply.sources,[]);
  assert.equal(reservations,0);
@@ -52,7 +52,7 @@ test("explicit participant comparison uses evidence for each project and rejects
  const pack=await buildB2Pack(fixture,query("Compare Dune and Cedar participants."),null,"en",undefined,undefined,{ownerName:"Example"});
  assert.deepEqual(new Set(pack.entries.map(e=>e.chunk.sourceUrl)),new Set(["/work/dune#research","/work/cedar#research"]));
  assert.deepEqual(new Set((await excerptReply(fixture,query("Compare Dune and Cedar participants."),"en")).sources.map(source=>source.url)),new Set(["/work/dune#research","/work/cedar#research"]));
- const model=createModelReply(fixture,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+ const model=createModelReply(fixture,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
  for(const text of ["Compare Dune and Cedar study participant names.","Compare Dune and Cedar participants from Mars.","Compare Dune and Cedar participant salaries.","Compare Dune and Cedar participants of submarine testing."]){
   let reservations=0;
   assert.deepEqual((await model(query(text),"en",undefined,{reserve:async()=>{reservations++;return false;}})).sources,[],text);
@@ -77,7 +77,7 @@ test("a participant comparison cannot turn negated interviews into study evidenc
   {access:"public",format:"rendered",page:{url:"/work/copper",title:"Copper",language:"en",kind:"case-study",projectId:"copper"},sections:[{title:"Research",anchor:"research",text:"Researchers had not interviewed five teachers during the study."}]},
  ],"participant-negation-development",async()=>{});
  const messages=query("Compare Maple and Copper participants.");
- const model=createModelReply(fixture,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+ const model=createModelReply(fixture,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
  let reservations=0;
  assert.deepEqual((await model(messages,"en",undefined,{reserve:async()=>{reservations++;return false;}})).sources,[]);
  assert.equal(reservations,0);
@@ -86,7 +86,7 @@ test("a participant comparison cannot turn negated interviews into study evidenc
   {access:"public",format:"rendered",page:{url:"/work/maple",title:"Maple",language:"en",kind:"case-study",projectId:"maple"},sections:[{title:"Research",anchor:"research",text:"The report denied that the team interviewed eight gardeners during the study."}]},
   {access:"public",format:"rendered",page:{url:"/work/copper",title:"Copper",language:"en",kind:"case-study",projectId:"copper"},sections:[{title:"Research",anchor:"research",text:"The report denied that researchers interviewed five teachers during the study."}]},
  ],"participant-denial-development",async()=>{});
- const deniedModel=createModelReply(denied,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+ const deniedModel=createModelReply(denied,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
  let deniedReservations=0;
  assert.deepEqual((await deniedModel(messages,"en",undefined,{reserve:async()=>{deniedReservations++;return false;}})).sources,[]);
  assert.equal(deniedReservations,0);
