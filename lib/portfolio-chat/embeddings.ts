@@ -16,6 +16,8 @@ export type EmbeddingProvider = {
 };
 
 async function loadEncoder() {
+  // Set the opt-out before importing the native binding, which can initialize telemetry.
+  process.env.ORT_DISABLE_TELEMETRY ??= "1";
   // The integration traces the pinned model files explicitly.
   const directory = join(/* turbopackIgnore: true */ process.cwd(), embeddingModelDirectory);
   const [tokenizerJson, tokenizerConfig, { Tokenizer }, { InferenceSession, Tensor }] = await Promise.all([
