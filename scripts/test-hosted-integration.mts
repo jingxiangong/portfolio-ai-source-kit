@@ -264,7 +264,7 @@ async function readSetupPage(base: string, path = "/setup") {
 }
 
 async function verifySetupModel(base: string, calls: () => Promise<string[]>,
-  expected: "off" | "not-configured" | "configured", provider: "qwen" | "openai" = "qwen", guideRef = "v1.2.11") {
+  expected: "off" | "not-configured" | "configured", provider: "qwen" | "openai" = "qwen", guideRef = "v1.2.12") {
   const before = await calls();
   const [page, aiSetup, openAISetup] = await Promise.all([
     readSetupPage(base), readSetupPage(base, "/setup/ai-answers"), readSetupPage(base, "/setup/ai-answers?provider=openai"),

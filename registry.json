@@ -8,7 +8,7 @@
       "type": "registry:item",
       "title": "Portfolio AI",
       "description": "Citation-aware portfolio assistant source and integration templates.",
-      "meta": { "version": "v1.2.11" },
+      "meta": { "version": "v1.2.12" },
       "dependencies": [
         "@ai-sdk/openai@4.0.111",
         "@ai-sdk/openai-compatible@3.0.87",
