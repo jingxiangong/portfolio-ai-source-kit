@@ -69,11 +69,13 @@ globalThis.fetch = async (input, init) => {
     mark("native-analytics " + JSON.stringify(event));
     return new Response(null, { status: 201 });
   }
-  if (url.hostname !== "atlas-model.invalid") {
+  const qwenPreset = url.hostname === "dashscope-intl.aliyuncs.com";
+  const openAI = url.hostname === "api.openai.com";
+  if (url.hostname !== "atlas-model.invalid" && !qwenPreset && !openAI) {
     if (process.env.TEST_ATLAS_LOCAL_ONLY === "1") assert.equal(url.hostname, "127.0.0.1", "The fixture attempted an unexpected outbound connection");
     return delegate(input, init);
   }
-  mark("qwen");
+  mark(openAI ? "openai" : "qwen");
   assert.equal(init.redirect, "error");
   assert.ok(!process.env.TEST_ATLAS_QUOTA_MODE ||
     (process.env.TEST_ATLAS_QUOTA_MODE === "single" && quotaChecks === 1), "model must not be called when shared quota fails");
@@ -81,8 +83,15 @@ globalThis.fetch = async (input, init) => {
   if (auth === "Bearer revoked-provider-fixture") return Response.json({ error: { message: `Rejected credential ${auth}` } }, { status: 401 });
   if (process.env.TEST_ATLAS_PROVIDER_UNAVAILABLE) return new Response(null, { status: 503 });
   const request = JSON.parse(init.body);
-  const prompt = request.messages.find(message => message.role === "system").content;
-  const query = request.messages.filter(message => message.role === "user").at(-1).content;
+  if (qwenPreset || openAI) {
+    assert.equal(auth, "Bearer fixture-only");
+    assert.equal(url.pathname, openAI ? "/v1/responses" : "/compatible-mode/v1/chat/completions");
+    assert.equal(request.model, openAI ? "gpt-4o-mini" : "qwen3.7-flash");
+  }
+  const messages = openAI ? request.input : request.messages;
+  const content = item => typeof item.content === "string" ? item.content : item.content.map(part => part.text).join("\n");
+  const prompt = content(messages.find(message => message.role === "system" || message.role === "developer"));
+  const query = content(messages.filter(message => message.role === "user").at(-1));
   assert.ok(!/(?:undisclosed|requires access)/iu.test(prompt));
   const entries = prompt.split("\n").flatMap(line => {
     try { const item = JSON.parse(line); return item.key && item.text ? [item] : []; } catch { return []; }
@@ -98,6 +107,12 @@ globalThis.fetch = async (input, init) => {
   if (/signal/u.test(query.toLowerCase()) && signal) claims.push(claim("Signal uses colored arrival indicators.", signal));
   const output = { language: "en", insufficient: claims.length === 0, claims, recommendedProjectIds: [],
     followUpQuestions: claims.length ? ["What did the Lantern team test?"] : [] };
+  if (openAI) {
+    return Response.json({ id: "fixture-openai", object: "response", created_at: 1700000000, model: "gpt-4o-mini", status: "completed",
+      output: [{ type: "message", role: "assistant", id: "fixture-message",
+        content: [{ type: "output_text", text: JSON.stringify(output), annotations: [] }] }],
+      usage: { input_tokens: 600, output_tokens: 70, total_tokens: 670 } });
+  }
   return Response.json({ id: "fixture-atlas", object: "chat.completion", created: 1700000000, model: "qwen3.7-flash",
     choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(output) }, finish_reason: "stop" }],
     usage: { prompt_tokens: 600, completion_tokens: 70, total_tokens: 670 } });

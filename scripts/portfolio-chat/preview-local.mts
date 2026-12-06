@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { loadHostedModelEnvironment } from "../../lib/hosted/model-env.mjs";
 import { GenerationError } from "../../lib/portfolio-chat/generation";
 import { createRequestLimiter } from "../../lib/portfolio-chat/request-limits";
 import { parsePortfolioCorpus } from "../../lib/knowledge/corpus";
@@ -49,7 +50,8 @@ async function servePreview(port: number, useModel: boolean) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   await prepareEmbeddingModel();
-  const modelReply = useModel ? createModelReply(corpus) : undefined;
+  const modelEnv = useModel ? await loadHostedModelEnvironment() : undefined;
+  const modelReply = modelEnv && modelEnv.PORTFOLIO_HOSTED_MODEL !== "0" ? createModelReply(corpus, modelEnv) : undefined;
 
   const kitRoot = fileURLToPath(new URL("../../", import.meta.url));
   const assets = new Map(await Promise.all([...widgetAssets].map(async ([route, { type }]) => [route, {

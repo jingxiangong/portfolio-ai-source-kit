@@ -118,10 +118,13 @@ function directWidgetReply(corpus: PortfolioCorpus, messages: ChatMessage[], lan
 export function createModelReply(corpus: PortfolioCorpus, env: Record<string, string | undefined> = process.env, config = defaultPortfolioChatConfig) {
   const provider = configureModel(env);
   if (!provider) throw new Error("Configure a supported model provider before enabling model replies");
-  const objectMode = env.QWEN_JSON_MODE?.trim() === "object";
+  const objectMode = provider.provider === "qwen" && provider.jsonMode === "object";
 
   const reply = async (messages: ChatMessage[], language: ResponseLanguage, quote?: VerifiedQuote,
-    options: { page?: PageContext; signal?: AbortSignal; reserve?: () => Promise<boolean>; fallbackToExcerpt?: boolean; timing?: RequestTiming } = {}) => {
+    options: {
+      page?: PageContext; signal?: AbortSignal; enterModel?: () => (() => void) | null;
+      reserve?: () => Promise<boolean>; fallbackToExcerpt?: boolean; timing?: RequestTiming;
+    } = {}) => {
     const direct = directWidgetReply(corpus, messages, language, quote, options.page, config);
     if (direct) {
       options.timing?.answer("direct");
@@ -134,7 +137,9 @@ export function createModelReply(corpus: PortfolioCorpus, env: Record<string, st
       return answer;
     }
     options.signal?.throwIfAborted();
+    const releaseModel = options.enterModel?.();
     try {
+      if (releaseModel === null) throw new WidgetQuotaError(429);
       if (options.reserve) {
         let allowed: boolean;
         try { allowed = await options.reserve(); } catch { throw new WidgetQuotaError(503); }
@@ -151,6 +156,8 @@ export function createModelReply(corpus: PortfolioCorpus, env: Record<string, st
       const excerpt = excerptFromPack(input, pack);
       options.timing?.answer("excerpt", reason);
       return excerpt.sources.length ? { ...excerpt, excerptFallback: true as const } : excerpt;
+    } finally {
+      releaseModel?.();
     }
   };
   return Object.assign(reply, { modelDetails: { provider: provider.provider, name: provider.modelId } });

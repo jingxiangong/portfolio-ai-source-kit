@@ -15,7 +15,7 @@ Start with [Basic Setup](../README.md#basic-setup) and use your existing publish
 3. Adapt the Atlas [server configuration](../examples/atlas-portfolio/portfolio-assistant.server.ts), [chat route](../examples/atlas-portfolio/app/api/studio-assistant/route.ts) and [click route](../examples/atlas-portfolio/app/api/studio-assistant/click/route.ts). Use the Node runtime and allow enough time for the 45-second provider deadline. Set `chatRoutes` and output tracing as in [Atlas's Next configuration](../examples/atlas-portfolio/next.config.ts).
 4. Import `PortfolioChatPanel` from your installed `components/portfolio-chat/portfolio-chat-panel` in your root layout as in [Atlas](../examples/atlas-portfolio/app/layout.tsx). Set your own owner name, paths, endpoint, languages and suggestions. The panel takes only browser-safe options; keep database and model credentials on the server.
 5. Create `portfolio-knowledge.config.ts` based on the [Atlas manifest](../examples/atlas-portfolio/portfolio-knowledge.config.ts). Use `tsx scripts/portfolio-knowledge/publish.mts` as the build command so the Next build, corpus and file tracing stay synchronized. Before building, merge `/.portfolio-knowledge/` into the application directory's `.gitignore`. From that directory, `git check-ignore .portfolio-knowledge/corpus.json` should print the corpus path. The snapshot can contain the names of excluded routes. Run `npm run build` before starting local chat, and rebuild when the approved sources change. Update `publishedPaths` in the panel when published routes change.
-6. Copy the environment template to your host's `.env.local` and set `PORTFOLIO_AI_LOCAL_DEV=1`. Run `node scripts/portfolio-chat/dev-server.mjs` and open the `127.0.0.1` URL it prints. For native generation, use `PORTFOLIO_AI_MODEL_ENABLED=1` and configure separate runtime credentials and quota. Existing installations should move shared `SUPABASE_*` settings into the AIK quota variables and configure a dedicated analytics connection if used. [Environment template](../examples/atlas-portfolio/.env.example) · [Security and deployment](security.md#isolate-builds-and-runtime-credentials)
+6. Copy the environment template to your host's `.env.local` and set `PORTFOLIO_AI_LOCAL_DEV=1`. Run `node scripts/portfolio-chat/dev-server.mjs` and open the `127.0.0.1` URL it prints. For native generation, set `PORTFOLIO_AI_MODEL_ENABLED=1` and add your selected provider's key to the private runtime. Configure shared quota only if you want protection across instances. Existing quota installations should move shared `SUPABASE_*` settings into the scoped quota variables and configure a dedicated analytics connection if used. [Environment template](../examples/atlas-portfolio/.env.example) · [AI Model Setup](../README.md#ai-model-setup)
 
 ### Build a native installation on Vercel
 
@@ -123,7 +123,7 @@ Edit your website, manifest, and source files to maintain the knowledge base. Ea
 
 Every assistant build creates a new snapshot. In automatic mode, linked or sitemap-listed pages can enter the new snapshot and deleted pages drop out. If you curate paths or a manifest, update it when URLs change. If a rebuild fails, Vercel keeps serving the last successful production deployment. Check **Deployments** for the error and fix the portfolio or source settings before redeploying. [Vercel deployment checks](https://vercel.com/docs/deployment-checks)
 
-These Deploy Hook instructions apply to Basic Setup. Advanced Setup refreshes knowledge through the workflow that passes runtime-only configuration. [Advanced refresh](advanced-setup.md#enable-automatic-refresh)
+These Deploy Hook instructions apply to Basic Setup. AI Model Setup can refresh knowledge from a linked Source Kit folder using the guided CLI. Advanced Setup refreshes knowledge through the workflow that passes runtime-only configuration. [Advanced refresh](advanced-setup.md#enable-automatic-refresh)
 
 In the **assistant** project, open **Settings → Git → Deploy Hooks** and create a hook for the production branch. Vercel supports Deploy Hooks on Hobby for projects connected to a Git repository. Treat the hook URL as a secret. [Vercel Deploy Hooks](https://vercel.com/docs/deploy-hooks)
 
@@ -154,6 +154,12 @@ curl --silent --fail --max-time 20 --output /dev/null --request POST -- "$PORTFO
 | Publish with no eligible sources on a test site | Check that the assistant build fails in **Deployments** and the previous production deployment stays active. |
 | Leave the portfolio idle or publish only a preview | Check that no assistant deploy-hook build is queued. |
 
+### Refresh with direct Vercel AI Model Setup
+
+Publish the portfolio changes first. In the linked Source Kit folder, run `node scripts/setup-ai-model.mjs vercel` and enter the model key at the hidden prompt. Include the same `--portfolio-url` if you supplied it during setup. Check the candidate's source list and a cited answer before promoting the candidate.
+
+Git and Deploy Hook builds use project defaults. An excerpt-only build that goes live replaces the runtime-only model configuration with Content-based Answers. For manual approval on all production builds, you can disable **Auto-assign Custom Production Domains** under **Settings → Environments → Production → Branch Tracking**. [AI Model Setup deployment](security.md#vercel-hobby-model-deployment) · [Vercel production promotion](https://vercel.com/docs/deployments/promoting-a-deployment#staging-and-promoting-a-production-deployment)
+
 ## Hosting limits and retrieval
 
 On Hosted, Standard Search (Keyword Search) is the default. It uses local keyword search with cited excerpts and skips embedding model downloads and inference. Set `PORTFOLIO_RETRIEVAL_MODE=hybrid` to enable Enhanced Search (Hybrid Search) for stronger paraphrase or cross-language matching. The Enhanced Search build downloads about 135 MB of local embedding model files and stores passage vectors in the private snapshot. Normal requests encode only the question. On a Linux CPU host with a custom install command, set `ONNXRUNTIME_NODE_INSTALL=skip` before installing dependencies. The included Vercel install command already sets this. [Retrieval architecture](architecture.md#retrieval-modes)
@@ -166,13 +172,13 @@ Vercel Hobby is for personal, non-commercial use. For commercial portfolios, cho
 
 For a source ZIP, commit the extracted release to a repository under your personal Git account. Use the Git author identity linked to your Vercel Hobby account, such as your GitHub-provided noreply address. [Git deployment rules](https://vercel.com/docs/git#using-hobby-teams)
 
-For optional generation, separate the capture build from model and quota credentials using the production runtime deployment workflow. [Vercel Hobby model deployment](security.md#vercel-hobby-model-deployment)
+For optional generation, use the guided Vercel CLI deploy to keep model credentials in the production runtime and out of the capture build. [Vercel Hobby model deployment](security.md#vercel-hobby-model-deployment)
 
 Track Function CPU time, provisioned memory, and invocations in Vercel Usage. Review the plan's current limits before adding many pages or switching to Enhanced Search. The Hosted integration test prints an estimate based on the local Next.js trace. For the deployed bundle, set `VERCEL_ANALYZE_BUILD_OUTPUT=1` on a test build to see its size and largest files. [Function usage](https://vercel.com/docs/functions/usage-and-pricing) · [Function bundle limits](https://vercel.com/docs/functions/limitations#bundle-size-limits)
 
 For automatic knowledge refreshes, trigger a build after an approved page changes. Review the plan's build concurrency and duration limits. [Vercel build limits](https://vercel.com/docs/limits) · [Automatic knowledge refresh](#automatic-knowledge-refresh)
 
-If you enable generation later, configure a model quota backend and review the provider's own budget or credit settings. Vercel AI Gateway's free tier has its own monthly credit, eligible models, and per-model rate limits. Those are separate from the Hobby hosting allowance. If you use it, set `PORTFOLIO_AI_MODEL` explicitly to an eligible model. [Model setup](advanced-setup.md#generated-answers) · [AI Gateway pricing](https://vercel.com/docs/ai-gateway/pricing)
+If you enable generation later, review the provider's budget or credit settings and consider a shared quota for public traffic. Vercel AI Gateway has its own pricing and rate limits. If you use it, set `PORTFOLIO_AI_MODEL` explicitly to an eligible model. [Model setup](../README.md#ai-model-setup) · [AI Gateway pricing](https://vercel.com/docs/ai-gateway/pricing)
 
 ### Deploy Button for a public release
 
@@ -225,20 +231,13 @@ If port 4174 is in use, run `npm run preview:chat -- --port 4175` and use `4175`
 
 The embedded widget submits one question at a time. It uses the current route when asking about an approved project page. With a mouse or trackpad, select a passage on an approved portfolio page and click **Ask AI Kit** to add it to your question.
 
-### Preview Qwen locally
+<a name="preview-qwen-locally"></a>
 
-Set the following in the Kit's Git-ignored `.env.local`, then restart chat with `npm run preview:chat -- --model`. If your loader uses port 4175, run `npm run preview:chat -- --port 4175 --model`. Use a key and base URL from the same Model Studio region. [API keys](https://www.alibabacloud.com/help/en/model-studio/get-api-key) · [Base URLs](https://www.alibabacloud.com/help/en/model-studio/base-url)
+### Preview a model locally
 
-```dotenv
-PORTFOLIO_AI_PROVIDER=qwen
-QWEN_API_KEY=your-key
-QWEN_BASE_URL=https://your-workspace.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1
-QWEN_MODEL=qwen3.7-flash
-QWEN_JSON_MODE=object
-QWEN_ENABLE_THINKING=false
-```
+After capturing approved sources, run `node scripts/setup-ai-model.mjs` from the Source Kit folder. Select Qwen or OpenAI and enter your key at the hidden prompt to save it in the Git-ignored `.env.portfolio-ai`. Start or restart chat with `npm run preview:chat -- --model`. If your loader uses port 4175, use `npm run preview:chat -- --port 4175 --model`. For Qwen regions outside Singapore, set the public `QWEN_BASE_URL` in `.env.local` to the endpoint for your key. Repeat setup to rotate a key or run `node scripts/setup-ai-model.mjs local --off` and restart to return to excerpts. [Environment template](../.env.example) · [Model Studio base URLs](https://www.alibabacloud.com/help/en/model-studio/base-url)
 
-Model preview binds to loopback and can incur provider charges. Ask about an approved page and verify that the linked evidence supports the answer. If the reply displays a notice about a portfolio excerpt, the model output could not be used and the Kit returned cited evidence directly. To try another provider, use its server environment variables from the [environment template](../.env.example) and restart chat with `--model`.
+Model preview binds to loopback and can incur provider charges. Ask about an approved page and verify that the linked evidence supports the answer. The preview can return a cited excerpt when model output cannot be used. It displays a diagnostic when the provider rejects the request.
 
 ## Example and tests
 

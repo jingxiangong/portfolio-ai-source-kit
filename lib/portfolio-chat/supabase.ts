@@ -1,6 +1,6 @@
 import "server-only";
 
-import { nativeServicesAllowed } from "./runtime-policy";
+import { modelQuotaBackend, nativeServicesAllowed } from "./runtime-policy";
 
 type Environment = Record<string, string | undefined>;
 type SupabaseCredentials = { url?: string; key?: string };
@@ -56,8 +56,8 @@ function quotaCredentials(env: Environment): SupabaseCredentials {
 }
 
 export function supabaseQuotaStatus(env: Environment): "not-configured" | "incomplete" | "configured" {
+  if (modelQuotaBackend(env) !== "supabase") return "not-configured";
   const credentials = quotaCredentials(env);
-  if (!credentials.url && !credentials.key) return "not-configured";
   if (!supabaseConnectionConfigured(credentials)) return "incomplete";
   try {
     quotaReservation(env);

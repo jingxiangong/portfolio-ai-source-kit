@@ -21,6 +21,14 @@ const searchGuide = `${docs}/integration.md#hosting-limits-and-retrieval`;
 const quotaGuide = `${docs}/security.md#protect-requests-and-model-spending`;
 const loggingGuide = `${docs}/advanced-setup.md#question-logging`;
 const providerNames: Record<string, string> = { qwen: "Qwen", openai: "OpenAI", gateway: "Vercel AI Gateway" };
+const setupProviders = {
+  qwen: { name: "Qwen", key: "QWEN_API_KEY", keyGuide: "https://www.alibabacloud.com/help/en/model-studio/get-api-key", hint: "Create a pay-as-you-go Model Studio API key in Singapore for the default endpoint." },
+  openai: { name: "OpenAI", key: "OPENAI_API_KEY", keyGuide: "https://platform.openai.com/api-keys", hint: "Create an API key in an OpenAI project with API billing enabled." },
+};
+
+function isSetupProvider(provider: unknown): provider is keyof typeof setupProviders {
+  return typeof provider === "string" && Object.hasOwn(setupProviders, provider);
+}
 
 const setupTopicTitles = {
   website: "Add to your website",
@@ -72,7 +80,7 @@ const answerPresentation = {
 } satisfies Record<HostedModelStatus, { usage: string; costStatus: string; action: string; legacyLabel: string }>;
 
 const quotaPresentation = {
-  "not-configured": "Supabase quota is not configured. Eligible deployments can use a Vercel Firewall request limit.",
+  "not-configured": "Shared Supabase quota is optional. Built-in limits apply per running instance. Eligible deployments can also add a Vercel Firewall limit.",
   incomplete: "Supabase quota setup is incomplete. Check the connection settings and usage limits.",
   configured: "Supabase quota settings are in place. Verify the connection in a test deployment.",
 } satisfies Record<HostedSetupConnections["supabaseQuotaStatus"], string>;
@@ -82,6 +90,19 @@ const postgresQuotaPresentation = {
   incomplete: "PostgreSQL quota setup is incomplete. Check the database connection settings and usage limits.",
   configured: "PostgreSQL quota settings are in place. Verify the connection in a test deployment.",
 } satisfies Record<Exclude<HostedSetupConnections["postgresQuotaStatus"], "not-configured">, string>;
+
+function quotaStatusText(connections: HostedSetupConnections) {
+  if (connections.modelQuotaBackend === "vercel") return "Vercel Firewall shared quota is selected. The assistant uses content-based answers when the rule is unavailable.";
+  if (connections.modelQuotaBackend === "invalid" && connections.postgresQuotaStatus === "conflict") return postgresQuotaPresentation.conflict;
+  if (connections.modelQuotaBackend === "invalid") return "The selected shared quota setting is invalid. Check the server configuration.";
+  if (connections.modelQuotaBackend === "postgres") {
+    return postgresQuotaPresentation[connections.postgresQuotaStatus === "not-configured" ? "incomplete" : connections.postgresQuotaStatus];
+  }
+  if (connections.modelQuotaBackend === "supabase") {
+    return quotaPresentation[connections.supabaseQuotaStatus === "not-configured" ? "incomplete" : connections.supabaseQuotaStatus];
+  }
+  return quotaPresentation["not-configured"];
+}
 
 const loggingPresentation = {
   off: { label: "Off", description: "Question saving is off.", action: "Set up question saving" },
@@ -152,6 +173,8 @@ const styles = `
   .platform { margin-top: .5rem; font-size: .875rem; }
   select { max-width: 100%; margin: 0 0 .15rem .4rem; border: 1px solid #dedbea; border-radius: .4rem; padding: .35rem; color: #262536; background: #fff; font: inherit; }
   .details { display: flex; flex-wrap: wrap; gap: .75rem 1.75rem; margin: 0 0 .85rem; }
+  .model-providers { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+  .model-providers [aria-current] { border-color: #4942a2; background: #efedf9; }
   .source-table th:first-child { width: 52%; }
   .source-table td { color: #55596e; }
   .footer-links { display: flex; flex-wrap: wrap; gap: .65rem 1.35rem; padding-top: 1.25rem; font-size: .875rem; }
@@ -268,7 +291,7 @@ function assistantUpgrades(status: SetupStatus) {
         </article>
         <article class="upgrade" data-supabase-quota="${supabaseQuotaStatus}" data-postgres-quota="${postgresQuotaStatus}">
           <h3>AI Usage &amp; Cost Limits<span class="technical-label">Shared Quota</span></h3>
-          <p>Limit AI requests and manage model usage before turning on AI answers.</p>
+          <p>Review built-in limits and optional controls for public traffic and spending.</p>
           <p class="status">${answer.costStatus}</p>
           <a class="setup-link" href="${setupPath("usage-controls")}">View usage controls</a>
         </article>
@@ -374,7 +397,61 @@ function readyView(status: SetupStatus) {
   `;
 }
 
-function setupTopicContent(status: SetupStatus, topic: SetupTopic) {
+function modelSetup(status: SetupStatus, requestedProvider: unknown) {
+  const sourceRevision = process.env.PORTFOLIO_AI_SOURCE_REVISION ?? "";
+  const modelRef = /^[a-f0-9]{40}$/u.test(sourceRevision) ? sourceRevision : "v1.2.10";
+  const modelGuide = `${repository}/blob/${modelRef}/docs/advanced-setup.md#generated-answers`;
+  const byokGuide = `${repository}/blob/${modelRef}/README.md#ai-model-setup`;
+  const model = status.modelStatus === "configured" ? status.modelDetails : undefined;
+  const selected = isSetupProvider(requestedProvider) ? requestedProvider
+    : isSetupProvider(model?.provider) ? model.provider : "qwen";
+  const provider = setupProviders[selected];
+  return `
+    <section class="detail-copy" aria-labelledby="ai-steps-title">
+      <h2 id="ai-steps-title">${model ? "Manage AI answers" : "Connect your API key"}</h2>
+      <p>${answerPresentation[status.modelStatus].costStatus}</p>
+      ${model ? `<p>Configured model <strong>${escapeHtml(providerNames[model.provider] ?? model.provider)}</strong> · <code>${escapeHtml(model.name)}</code></p>` : ""}
+      <ol class="steps">
+        <li>
+          <strong>Choose a provider</strong>
+          <nav class="model-providers" aria-label="Model provider">
+            ${Object.entries(setupProviders).map(([id, option]) => `<a class="button" href="?provider=${id}"${id === selected ? ' aria-current="true"' : ""}>${option.name}</a>`).join("")}
+          </nav>
+          <p>${provider.hint} <a href="${provider.keyGuide}">Get your ${provider.name} API key</a>.</p>
+        </li>
+        <li>
+          <strong>Enable AI answers on your server</strong>
+          <p>On Vercel, run this command in your linked assistant project and enter your API key at the hidden prompt. It creates a candidate that you can promote after testing. If the project has no portfolio origin setting yet, add <code>--portfolio-url https://your-portfolio.example</code>.</p>
+          <pre><code>node scripts/setup-ai-model.mjs vercel --provider ${selected}</code></pre>
+          <p>On a self-hosted server, run <code>node scripts/setup-ai-model.mjs local --provider ${selected}</code> and restart the assistant with <code>PORTFOLIO_AI_DEPLOYMENT=production</code>. For manual setup, pass these variables to the server runtime.</p>
+          <pre><code>PORTFOLIO_AI_DEPLOYMENT=production
+PORTFOLIO_HOSTED_MODEL=1
+PORTFOLIO_AI_PROVIDER=${selected}
+${provider.key}=&lt;your key&gt;</code></pre>
+          <p><a href="${byokGuide}">Vercel, self-hosted and local preview instructions</a></p>
+        </li>
+        <li>
+          <strong>Try an answer</strong>
+          <p>When this page shows your configured model, <a href="/">ask about a page in your portfolio</a> and check its sources. Check your provider dashboard for the test call. The assistant falls back to content-based answers when the model is unavailable or its quota is reached.</p>
+        </li>
+      </ol>
+    </section>
+    ${status.modelStatus !== "off" ? `<section class="detail-copy" aria-labelledby="ai-lifecycle-title">
+      <h2 id="ai-lifecycle-title">Rotate a key or turn AI off</h2>
+      <p>To rotate a key, repeat setup with the replacement key and verify a cited answer. On Vercel, promote the verified candidate before revoking the previous key.</p>
+      <p>To return to content-based answers, run <code>node scripts/setup-ai-model.mjs vercel --off</code> and verify the candidate before promotion. On a self-hosted server, run <code>node scripts/setup-ai-model.mjs local --off</code> and restart.</p>
+      <p>If you used <code>--portfolio-url</code>, include it for each new candidate. Older Vercel deployment URLs can still use their saved keys. Revoke unused keys after switching.</p>
+    </section>` : ""}
+    <section class="detail-copy" aria-labelledby="ai-controls-title">
+      <h2 id="ai-controls-title">AI usage protections</h2>
+      <p><strong>Required.</strong> Keep the key on the server and restrict who can change deployment settings. Built-in access checks and model request limits apply automatically.</p>
+      <p><strong>Recommended.</strong> Use a dedicated provider key, enable usage alerts and apply per-IP edge rate limits for public traffic. Built-in limits reset when an instance restarts and are counted separately by each instance.</p>
+      <p><strong>Optional.</strong> Add a shared quota or custom budget with Supabase or PostgreSQL. Without a shared quota, the app has no deployment-wide limit on model calls or estimated spending.</p>
+      <p><a href="${setupPath("usage-controls")}">View usage controls</a> · <a href="${modelGuide}">Advanced model settings</a></p>
+    </section>`;
+}
+
+function setupTopicContent(status: SetupStatus, topic: SetupTopic, requestedProvider: unknown) {
   switch (topic) {
     case "website":
       return `
@@ -387,43 +464,8 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic) {
           <p>The embed script is tied to your portfolio's website address. To move the chat to another site, update <code>PORTFOLIO_SITE_ORIGIN</code> and redeploy.</p>
           <p><a href="${docs}/integration.md#hosted-setup">Open the website integration guide</a></p>
         </section>`;
-    case "ai-answers": {
-      const model = status.modelStatus === "configured" ? status.modelDetails : undefined;
-      const sourceRevision = process.env.PORTFOLIO_AI_SOURCE_REVISION ?? "";
-      const modelRef = /^[a-f0-9]{40}$/u.test(sourceRevision) ? sourceRevision : "v1.2.9";
-      const guide = `${repository}/blob/${modelRef}/docs/advanced-setup.md`;
-      return `
-        <section class="detail-copy" aria-labelledby="ai-steps-title">
-          <h2 id="ai-steps-title">${model ? "Manage AI answers" : "Set up AI answers with Qwen"}</h2>
-          <p>${answerPresentation[status.modelStatus].costStatus}</p>
-          ${model ? `
-          <p>Configured model <strong>${escapeHtml(providerNames[model.provider] ?? model.provider)}</strong> · <code>${escapeHtml(model.name)}</code></p>
-          <p><a href="${guide}#maintain-an-existing-installation">Update model settings or rotate keys</a> · <a href="${guide}#stage-and-verify-the-first-deployment">Verify your deployment</a> · <a href="${setupPath("usage-controls")}">View usage controls</a></p>` : `
-          <p>Use Codex or the setup tool to find your projects, configure Qwen with starter usage limits, and verify a staged deployment.</p>
-          <div class="actions">
-            <a class="button primary" href="${guide}#qwen-quick-start">Start Qwen setup</a>
-            <a class="button" href="${guide}#use-codex-or-chatgpt">Set up with Codex</a>
-          </div>
-          <ol class="steps">
-            <li>
-              <strong>Add the deployment workflow</strong>
-              <p>Install the workflow in the GitHub repository you use to deploy the assistant.</p>
-            </li>
-            <li>
-              <strong>Connect Qwen and Supabase</strong>
-              <p>Save model and quota keys in GitHub Actions Secrets. The setup tool saves public settings and starter usage limits.</p>
-              <p><a href="${setupPath("usage-controls")}">View usage controls</a></p>
-            </li>
-            <li>
-              <strong>Verify a staged deployment</strong>
-              <p>Check the model settings, then verify an answer and its source before publishing.</p>
-              <p><a href="${guide}#stage-and-verify-the-first-deployment">Open the deployment and testing guide</a></p>
-            </li>
-          </ol>`}
-          <p><a href="${guide}#generated-answers">Other models and advanced settings</a></p>
-          <p>When AI generation is unavailable or its configured quota is exhausted, the assistant can fall back to content-based answers with quotes from your portfolio.</p>
-        </section>`;
-    }
+    case "ai-answers":
+      return modelSetup(status, requestedProvider);
     case "smarter-search": {
       const search = searchLabels[status.retrieval];
       return `
@@ -435,20 +477,16 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic) {
           <p><a href="${searchGuide}">Open the search setup guide</a></p>
         </section>`;
     }
-    case "usage-controls": {
-      const { postgresQuotaStatus, supabaseQuotaStatus } = status.connections;
-      const usesPostgres = postgresQuotaStatus !== "not-configured";
-      const quotaDetails = usesPostgres ? postgresQuotaPresentation[postgresQuotaStatus] : quotaPresentation[supabaseQuotaStatus];
+    case "usage-controls":
       return `
         <section class="detail-copy" aria-labelledby="usage-settings-title">
           <h2 id="usage-settings-title">Usage settings<span class="technical-label">Shared Quota</span></h2>
           <p>${answerPresentation[status.modelStatus].costStatus}</p>
-          <p>${quotaDetails}</p>
-          <p>Request limits cap the number of calls. ${usesPostgres ? "PostgreSQL" : "Supabase"} can also reserve an estimated cost per call against an app budget. Your model provider determines the actual bill and any provider-side spending cap.</p>
+          <p>${quotaStatusText(status.connections)}</p>
+          <p>Request limits cap the number of calls. Supabase and PostgreSQL can also reserve an estimated cost per call against an app budget. Your model provider determines the actual bill and any provider-side spending cap.</p>
           <p>Hosting and database charges depend on those services' plans.</p>
           <p><a href="${quotaGuide}">Open the usage and budget guide</a> · <a href="${setupPath("ai-answers")}">See the AI answer setup steps</a></p>
         </section>`;
-    }
     case "question-saving": {
       const { questionLoggingStatus } = status.connections;
       return `
@@ -465,11 +503,11 @@ function setupTopicContent(status: SetupStatus, topic: SetupTopic) {
   }
 }
 
-export function renderSetup(status?: SetupStatus, page: SetupPage = "home") {
+export function renderSetup(status?: SetupStatus, page: SetupPage = "home", requestedProvider?: string | null) {
   const title = page === "home" ? "Setup" : setupTopicTitles[page];
   const view = status && (page === "home" ? readyView(status) : `
     <header class="intro"><h1>${escapeHtml(title)}</h1></header>
-    ${setupTopicContent(status, page)}`);
+    ${setupTopicContent(status, page, requestedProvider)}`);
   return `<!doctype html>
 <html lang="en">
 <head>

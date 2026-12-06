@@ -9,6 +9,7 @@ import { createInterface } from "node:readline";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { HTTPRequest } from "puppeteer";
+import { hostedModelEnvFile } from "../../lib/hosted/model-env.mjs";
 import { buildKnowledgeCorpus, type KnowledgeSource } from "../../lib/knowledge/contract";
 import { embeddingModelDirectory } from "../../lib/portfolio-chat/embedding-model.mjs";
 import { launchBrowser } from "../../scripts/portfolio-knowledge/anonymous-browser.mjs";
@@ -23,7 +24,7 @@ const project: KnowledgeSource = {
 };
 
 async function startPreview(t: TestContext, model = false, origin = portfolioOrigin, extraSources: KnowledgeSource[] = [],
-  retrievalMode = "hybrid") {
+  retrievalMode = "hybrid", modelEnv?: string) {
   const corpus = await buildKnowledgeCorpus([{
     access: "public", format: "rendered",
     page: { url: "/projects", title: "Projects", language: "en", kind: "page" },
@@ -34,6 +35,7 @@ async function startPreview(t: TestContext, model = false, origin = portfolioOri
   const file = join(directory, "local-preview.json");
   await mkdir(directory);
   await writeFile(file, JSON.stringify({ origin, corpus }));
+  if (modelEnv) await writeFile(join(root, hostedModelEnvFile), modelEnv);
   if (retrievalMode === "hybrid") await cp(embeddingModelDirectory, join(root, embeddingModelDirectory), { recursive: true });
   const dependencies = new URL("../../node_modules/tsx/dist/loader.mjs", import.meta.url).href;
   const script = fileURLToPath(new URL("../../scripts/portfolio-chat/preview-local.mts", import.meta.url));
@@ -44,6 +46,7 @@ async function startPreview(t: TestContext, model = false, origin = portfolioOri
     cwd: root, stdio: ["ignore", "pipe", "inherit"], windowsHide: true, env: {
       ...process.env,
       PORTFOLIO_RETRIEVAL_MODE: retrievalMode,
+      PORTFOLIO_HOSTED_MODEL: model ? "1" : undefined,
       ...(model ? {
         PORTFOLIO_AI_PROVIDER: "qwen", QWEN_API_KEY: "test-preview-credential", QWEN_BASE_URL: "https://preview-fixture.invalid/v1",
         QWEN_JSON_MODE: "object", QWEN_MODEL: "qwen3.7-flash", QWEN_ENABLE_THINKING: "false",
@@ -129,6 +132,15 @@ test("keyword-only preview works without model files and declines unsupported de
   const start = await (await request("Which project should I explore first?")).json();
   assert.match(start.answer, /Start with Lantern/);
   assert.equal(start.sources[0].href, `${portfolioOrigin}/work/lantern`);
+});
+
+test("turning Hosted AI off in the runtime file keeps local preview in excerpt mode", async t => {
+  const { request } = await startPreview(t, true, portfolioOrigin, [], "keyword", "PORTFOLIO_HOSTED_MODEL=0\n");
+  const reply = await request("steel recycled frame");
+  assert.equal(reply.status, 200);
+  assert.deepEqual(await reply.json(), {
+    answer: article, sources: [{ section: "Materials", href: `${portfolioOrigin}/projects#materials` }],
+  });
 });
 
 test("the widget renders visible web and email links without unsafe destinations", () => {

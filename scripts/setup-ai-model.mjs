@@ -2,8 +2,10 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { hostedModelEnvFile } from "../lib/hosted/model-env.mjs";
 import { autoPromoteFlag, configNames, maintenanceSettings, planConfiguration, stageConfiguration } from "./ai-model-config.mjs";
 import { githubFor, queryGitHub, setupRunLink, stageRun, verifyRun } from "./ai-model-github.mjs";
+import { saveLocalModel } from "./ai-model-local.mjs";
 import { discoverTargets, localCheckoutRoot, validRepository } from "./ai-model-targets.mjs";
 import { inspectWorkflow, syncWorkflow, workflowPath } from "./ai-model-workflow.mjs";
 
@@ -32,8 +34,14 @@ const accepted = {
 };
 
 const usage = [
-  "Usage: node scripts/setup-ai-model.mjs <command> [portfolio-folder] [options]",
+  "Usage: node scripts/setup-ai-model.mjs [command] [portfolio-folder] [options]",
   "",
+  `  local         Select Qwen or OpenAI and save your key to ${hostedModelEnvFile} (default).`,
+  "                Options: --provider qwen|openai, --off, --native to use a native app's .env.local.",
+  "  vercel        Create a candidate in a linked Vercel project before switching its live domain.",
+  "                Options: --provider qwen|openai, --off, --portfolio-url HTTPS_ORIGIN.",
+  "",
+  "Use these commands for optional GitHub Actions deployment and shared quota.",
   "  plan          Identify the target and preview model settings and missing secrets.",
   "  install       Add the workflow locally. --upgrade updates an exact known old template.",
   "  quota-sql     Print SQL for a new Supabase quota project. Modes: inspect, upgrade.",
@@ -47,7 +55,7 @@ const usage = [
   "Configuration options: --quota-url HTTPS_URL, --model on|off, --pause,",
   "  --set NAME=value (one per model, quota, timing, or verified source revision setting)",
   "A GitHub repository can also be supplied as owner/repo for the existing check command.",
-  "Enter and rotate keys in GitHub Actions Secrets. This tool does not accept secret values.",
+  "For the GitHub Actions workflow, enter and rotate keys in GitHub Actions Secrets.",
 ].join("\n");
 
 const quotaInspection = [
@@ -138,6 +146,43 @@ export async function main([command, ...args]) {
   }
   if (command === "quota-sql" && args.length < 2) {
     process.stdout.write(await quotaSql(args[0]));
+    return;
+  }
+  if (command === undefined || command === "local" || command === "vercel") {
+    const vercel = command === "vercel";
+    let parsed;
+    try {
+      parsed = parseArgs({ args, options: {
+        provider: { type: "string" },
+        off: { type: "boolean" },
+        ...(vercel ? { stage: { type: "boolean" }, "portfolio-url": { type: "string" } } : { native: { type: "boolean" } }),
+      }, allowPositionals: !vercel });
+    } catch {
+      throw new Error("Review the setup options with --help. Enter the key when prompted.");
+    }
+    const { values, positionals } = parsed;
+    if (values.off && values.provider !== undefined) throw new Error("Omit --provider when using --off.");
+    if (vercel) {
+      const { deployVercelModel } = await import("./ai-model-vercel.mjs");
+      await deployVercelModel({ provider: values.provider, off: values.off, portfolioUrl: values["portfolio-url"] });
+      return;
+    }
+    if (positionals.length > 1) throw new Error("Provide a single server app directory to local.");
+    const filename = values.native ? ".env.local" : hostedModelEnvFile;
+    let name;
+    try {
+      name = await saveLocalModel(positionals[0] ?? process.cwd(), { provider: values.provider }, { native: values.native, off: values.off });
+    } catch (error) {
+      if (error.code === "EXDEV") throw new Error(`Also ignore ${filename}.* in .gitignore to keep setup's temporary file on the app drive.`);
+      if (error.code) throw new Error(`Could not safely update ${filename}. Check that the app directory is writable.`);
+      throw error;
+    }
+    if (values.off) console.log(`AI generation is off in ${filename}. Restart the server to apply the settings.`);
+    else {
+      console.log(`Saved ${name} settings to the server's ${filename}.`);
+      console.log(values.native ? "Restart the native app server to apply the settings."
+        : "For local chat, run npm run preview:chat -- --model after approving your portfolio sources.");
+    }
     return;
   }
   const { values, targetOptions } = argumentsFor(command, args);

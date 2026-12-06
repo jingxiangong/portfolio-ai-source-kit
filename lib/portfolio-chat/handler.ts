@@ -5,11 +5,11 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { loadPortfolioCorpus } from "../portfolio-knowledge";
 import { validateMessages } from "./core";
-import { configureModel } from "./provider";
+import { configureModel, isDefaultPublicModel } from "./provider";
 import { isLocalDevRequest } from "./local-access";
 import { analyticsSession, validPublicOrigin } from "./session";
 import { nativeAnalyticsConnection, recordEvent, reserveQuota, type AnalyticsEvent } from "./supabase";
-import { nativeServicesAllowed } from "./runtime-policy";
+import { modelQuotaBackend, nativeServicesAllowed } from "./runtime-policy";
 import { resolveResponseLanguage } from "./language";
 import { resolveGuardianReply } from "./guardian";
 import { resolvePublishedLinkReply } from "./link-reply";
@@ -18,7 +18,7 @@ import { b2PublicCorpus, parsePageContext } from "./b2";
 import { excerptFromPack, generateAnswer, prepareAnswer } from "./answer-engine";
 import { RequestTiming } from "./timing";
 import { readPortfolioRequest } from "./request-body";
-import { createRequestLimiter } from "./request-limits";
+import { createModelRequestLimiter, createRequestLimiter } from "./request-limits";
 import { portfolioLanguageTerms, type PortfolioChatConfig } from "./engine-config";
 
 function authorized(request: Request, config: PortfolioChatConfig): boolean {
@@ -34,6 +34,7 @@ function authorized(request: Request, config: PortfolioChatConfig): boolean {
 export function createPortfolioChatHandler(config: PortfolioChatConfig) {
   const languageTerms = portfolioLanguageTerms(config);
   const enterRequest = createRequestLimiter(10, 2);
+  const enterModelRequest = createModelRequestLimiter();
 
   return async function POST(request: Request) {
   const timingEnabled = process.env.PORTFOLIO_AI_TIMING === "1";
@@ -127,19 +128,33 @@ export function createPortfolioChatHandler(config: PortfolioChatConfig) {
         } }, { headers });
       }
       const allowedModel = config.allowedPublicModels?.includes(configured.provider + "/" + configured.modelId) ??
-        (configured.provider === "qwen" && /^qwen3\.7-flash(?:-\d{4}-\d{2}-\d{2})?$/u.test(configured.modelId));
+        isDefaultPublicModel(configured.provider, configured.modelId);
       if ((process.env.PORTFOLIO_AI_PUBLIC_ENABLED === "1" || process.env.PORTFOLIO_AI_PROTECTED_PREVIEW === "1") && !allowedModel) {
         console.warn("Portfolio AI provider configuration is missing or invalid.");
         return Response.json({ error: "AI service is not configured" }, { status: 503, headers });
       }
       providerModel = configured.modelId;
       request.signal.throwIfAborted();
-      let reserved = false;
-      try { reserved = await reserveQuota(process.env); } catch { await log("error"); return Response.json({ error: "AI quota unavailable" }, { status: 503, headers }); }
-      if (!reserved) { await log("error"); return Response.json({ error: "AI quota exceeded" }, { status: 429, headers }); }
-      const result = await generateAnswer(input, pack, configured, process.env.QWEN_JSON_MODE?.trim() === "object", request.signal, usage => { recordedUsage = usage; });
-      await log(result.answer.insufficient ? "insufficient" : "answered", recordedUsage);
-      return Response.json({ ...result.answer, evidence, usage: { ...result.usage, latencyMs: latencyMs() } }, { headers });
+      const releaseModel = enterModelRequest();
+      if (!releaseModel) { await log("error"); return Response.json({ error: "AI quota exceeded" }, { status: 429, headers }); }
+      try {
+        const backend = modelQuotaBackend(process.env);
+        let reserved: boolean;
+        try {
+          if (backend !== "local" && backend !== "supabase") throw new Error("Unsupported native quota backend");
+          reserved = backend === "local" || await reserveQuota(process.env);
+        } catch {
+          await log("error");
+          return Response.json({ error: "AI quota unavailable" }, { status: 503, headers });
+        }
+        if (!reserved) { await log("error"); return Response.json({ error: "AI quota exceeded" }, { status: 429, headers }); }
+        const objectMode = configured.provider === "qwen" && configured.jsonMode === "object";
+        const result = await generateAnswer(input, pack, configured, objectMode, request.signal, usage => { recordedUsage = usage; });
+        await log(result.answer.insufficient ? "insufficient" : "answered", recordedUsage);
+        return Response.json({ ...result.answer, evidence, usage: { ...result.usage, latencyMs: latencyMs() } }, { headers });
+      } finally {
+        releaseModel();
+      }
   } catch {
     await log("error", recordedUsage);
     return Response.json({ error: "Unable to produce a validated answer" }, { status: 502, headers });

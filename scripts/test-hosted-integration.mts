@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { hostedModelEnvFile } from "../lib/hosted/model-env.mjs";
 import { buildKnowledgeCorpus } from "../lib/knowledge/contract";
 import { hostedSourceSelection } from "../lib/knowledge/hosted-origin";
 import { embeddingModelDirectory } from "../lib/portfolio-chat/embedding-model.mjs";
@@ -25,11 +26,9 @@ const next = "node_modules/next/dist/bin/next";
 const preload = join(root, "tests/fixtures/mock-atlas.cjs").replaceAll("\\", "/");
 const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   !/^(?:PORTFOLIO_|QWEN_|SUPABASE_|OPENAI_|AI_GATEWAY_|VERCEL(?:_|$)|NEXT_PUBLIC_|POSTHOG_|NODE_OPTIONS$|NODE_ENV$|TEST_ATLAS_)/iu.test(key)));
-const sourceRevision = "a".repeat(40);
 const env = {
   ...inherited,
   PORTFOLIO_SITE_ORIGIN: origin, PORTFOLIO_AI_DEPLOYMENT: "production", NEXT_TELEMETRY_DISABLED: "1",
-  PORTFOLIO_AI_SOURCE_REVISION: sourceRevision,
   PORTFOLIO_SOURCE_PATHS: "/work/lantern,/work/spruce,/work/haven,/work/vale",
   QWEN_BASE_URL: "https://atlas-model.invalid/v1", QWEN_MODEL: "qwen3.7-flash", QWEN_API_KEY: "fixture-only",
   PORTFOLIO_AI_QUOTA_SUPABASE_URL: "https://fixture.supabase.co", PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY: "sb_secret_atlas_fixture",
@@ -64,6 +63,7 @@ async function buildHosted(retrieval: "hybrid" | "keyword", workdir = fixture) {
   const manifest = await readFile(route + ".nft.json", "utf8");
   const { files } = JSON.parse(manifest) as { files: string[] };
   const paths = files.map(file => file.replaceAll("\\", "/"));
+  assert.ok(!paths.some(path => path.endsWith("/" + hostedModelEnvFile)), "Hosted output must omit the local runtime credential file");
   const assets = new Set(paths.map(file => file.split("/embedding-model/")[1]).filter(Boolean));
   assert.deepEqual([...assets].sort(), retrieval === "keyword" ? [] : ["model_quantized.onnx", "tokenizer.json", "tokenizer_config.json"]);
   assert.ok(!paths.some(path => /\/(?:@sparticuz\/chromium|puppeteer(?:-core)?)\//u.test(path)), "The build-time browser must stay out of the Hosted function trace");
@@ -107,6 +107,7 @@ async function withHosted(mode: {
   retrieval?: "keyword";
   quota?: "unavailable" | "single";
   firewall?: "ready" | "missing" | "unavailable";
+  byok?: "qwen" | "openai";
   providerUnavailable?: boolean;
   withoutCredentials?: boolean;
   questionLog?: "enabled" | "preview" | "legacy";
@@ -136,7 +137,17 @@ async function withHosted(mode: {
     processEnv.VERCEL = "1";
     processEnv.VERCEL_ENV = "production";
     processEnv.VERCEL_PROJECT_PRODUCTION_URL = "assistant-fixture.vercel.app";
+    processEnv.PORTFOLIO_AI_QUOTA_BACKEND = "vercel";
     processEnv.TEST_ATLAS_FIREWALL_MODE = mode.firewall;
+  }
+  if (mode.byok) {
+    for (const name of Object.keys(processEnv)) {
+      if (/^(?:QWEN_|PORTFOLIO_AI_QUOTA_|PORTFOLIO_AI_(?:DAILY_BUDGET|(?:INPUT|OUTPUT)_USD))/u.test(name)) delete processEnv[name];
+    }
+    processEnv.PORTFOLIO_AI_PROVIDER = mode.byok;
+    processEnv[mode.byok === "qwen" ? "QWEN_API_KEY" : "OPENAI_API_KEY"] = "fixture-only";
+    processEnv.VERCEL = "1";
+    processEnv.VERCEL_ENV = "production";
   }
   if (mode.questionLog) {
     processEnv.PORTFOLIO_HOSTED_QUESTION_LOG = "1";
@@ -246,31 +257,47 @@ async function readSetupPage(base: string, path = "/setup") {
 }
 
 async function verifySetupModel(base: string, calls: () => Promise<string[]>,
-  expected: "off" | "not-configured" | "configured") {
+  expected: "off" | "not-configured" | "configured", provider: "qwen" | "openai" = "qwen", guideRef = "v1.2.10") {
   const before = await calls();
-  const [page, aiSetup] = await Promise.all([readSetupPage(base), readSetupPage(base, "/setup/ai-answers")]);
+  const [page, aiSetup, openAISetup] = await Promise.all([
+    readSetupPage(base), readSetupPage(base, "/setup/ai-answers"), readSetupPage(base, "/setup/ai-answers?provider=openai"),
+  ]);
   assert.ok(page.includes(`data-model-status="${expected}"`), `Setup should report model status ${expected}`);
+  assert.match(aiSetup, /<h1>AI-generated Answers<\/h1>/u);
   assert.match(aiSetup, /href="\/setup\/usage-controls"/u);
   assert.match(aiSetup, /content-based answers/iu);
-  const guide = `https://github.com/vincentlow02/portfolio-ai-source-kit/blob/${sourceRevision}/docs/advanced-setup.md`;
-  assert.ok(aiSetup.includes(`href="${guide}#generated-answers"`));
-  assert.ok(aiSetup.includes(`href="${guide}#stage-and-verify-the-first-deployment"`));
+  assert.ok(aiSetup.includes(`href="https://github.com/vincentlow02/portfolio-ai-source-kit/blob/${guideRef}/docs/advanced-setup.md#generated-answers"`));
+  assert.ok(aiSetup.includes(`href="https://github.com/vincentlow02/portfolio-ai-source-kit/blob/${guideRef}/README.md#ai-model-setup"`));
+  if (expected === "off") assert.doesNotMatch(aiSetup, /setup-ai-model\.mjs (?:local|vercel) --off/u);
+  else {
+    assert.match(aiSetup, /setup-ai-model\.mjs vercel --off/u);
+    assert.match(aiSetup, /setup-ai-model\.mjs local --off/u);
+  }
+  assert.doesNotMatch(aiSetup + openAISetup, /Codex|Actions Secrets|<form\b/iu);
+  assert.match(aiSetup, /href="\?provider=qwen"/u);
+  assert.match(openAISetup, /href="\?provider=openai" aria-current="true"/u);
+  assert.match(openAISetup, /vercel --provider openai/u);
+  assert.match(openAISetup, /OPENAI_API_KEY/u);
+  assert.doesNotMatch(openAISetup, /QWEN_API_KEY/u);
+  for (const level of ["Required.", "Recommended.", "Optional."]) assert.ok(aiSetup.includes(level));
   assert.doesNotMatch(page, /qwen3\.7-flash/u);
   if (expected === "configured") {
-    assert.match(page, /<dd>AI-generated Answers<[^>]+>LLM Generation</u);
+    assert.match(page, /<dd>AI-generated Answers<span class="technical-label">LLM Generation<\/span><\/dd>/u);
     assert.match(page, /Model usage fees may apply/u);
     assert.doesNotMatch(page, /No model API (?:costs|key required)/u);
-    assert.match(aiSetup, /Qwen/u);
-    assert.match(aiSetup, /qwen3\.7-flash/u);
-    assert.ok(aiSetup.includes(`href="${guide}#maintain-an-existing-installation"`));
+    const configuredName = provider === "qwen" ? "Qwen" : "OpenAI";
+    assert.match(aiSetup, new RegExp(`Configured model <strong>${configuredName}</strong>`, "u"));
+    assert.match(aiSetup, provider === "qwen" ? /qwen3\.7-flash/u : /gpt-4o-mini/u);
+    assert.match(aiSetup, /Manage AI answers/u);
   } else {
-    assert.match(page, /<dd>Content-based Answers<[^>]+>Extractive Answers</u);
+    assert.match(page, /<dd>Content-based Answers<span class="technical-label">Extractive Answers<\/span><\/dd>/u);
     assert.match(page, /No model API costs/u);
     assert.match(page, /No model API key required/u);
     assert.doesNotMatch(aiSetup, /qwen3\.7-flash/u);
-    assert.ok(aiSetup.includes(`href="${guide}#qwen-quick-start"`));
-    assert.ok(aiSetup.includes(`href="${guide}#use-codex-or-chatgpt"`));
-    for (const step of ["Add the deployment workflow", "Connect Qwen and Supabase", "Verify a staged deployment"]) {
+    assert.match(aiSetup, /href="\?provider=qwen" aria-current="true"/u);
+    assert.match(aiSetup, /vercel --provider qwen/u);
+    assert.match(aiSetup, /QWEN_API_KEY/u);
+    for (const step of ["Choose a provider", "Enable AI answers on your server", "Try an answer"]) {
       assert.ok(aiSetup.includes(step), `AI setup should explain how to ${step.toLowerCase()}`);
     }
   }
@@ -294,8 +321,37 @@ try {
   ], "hosted", async () => {});
   const indexed = await indexPortfolioCorpus(corpus);
   assert.equal(Object.keys(indexed.embeddingIndex?.vectors ?? {}).length, corpus.chunks.length);
-  await writeFile(join(fixture, ".portfolio-knowledge/hosted.json"), JSON.stringify({ origin, selection, corpus: indexed }));
+  const recommendations = { projects: [{
+    id: "spruce", cover: "/images/spruce.webp", alt: { en: "Spruce paper maps" },
+    summary: { en: "A paper map case study." }, reason: { en: "See how paper maps were tested." },
+    interests: ["paper maps"],
+  }] };
+  await writeFile(join(fixture, ".portfolio-knowledge/hosted.json"), JSON.stringify({ origin, selection, corpus: indexed, recommendations }));
+  const privateRuntimeFile = join(fixture, hostedModelEnvFile);
+  await writeFile(privateRuntimeFile, "OPENAI_API_KEY=runtime-trace-canary\n");
   const hybridTraceBytes = await buildHosted("hybrid");
+  await rm(privateRuntimeFile);
+
+  for (const provider of ["qwen", "openai"] as const) {
+    await withHosted({ model: "1", byok: provider, timing: true }, async (base, calls, timings) => {
+      await verifySetupModel(base, calls, "configured", provider);
+      const result = await ask(base, "How did Lantern test tactile signs?");
+      assert.equal(result.status, 200);
+      assert.deepEqual((await result.json()).sources, [{ section: "Research", href: origin + "/work/lantern#research" }]);
+      assert.deepEqual(await calls(), [provider], "Key-only setup should call the provider directly");
+      assert.deepEqual(await hostedOutcomes(timings, 1), [[200, "model", "answered", null]]);
+      const discovery = await ask(base, "Recommend a project about paper maps.");
+      assert.equal(discovery.status, 200);
+      const { recommendationGroups } = await discovery.json();
+      assert.deepEqual(recommendationGroups[0].items[0], {
+        title: "Spruce", url: "/work/spruce", cover: "/images/spruce.webp", alt: "Spruce paper maps",
+        summary: "A paper map case study.", reason: "See how paper maps were tested.",
+      });
+      assert.deepEqual(await hostedOutcomes(timings, 2), [[200, "model", "answered", null], [200, "direct", "answered", null]]);
+      assert.deepEqual(await calls(), [provider], "Hosted discovery should retain its direct recommendation path");
+      console.log(`Hosted ${provider} BYOK generated a cited answer with only a provider key.`);
+    });
+  }
 
   await withHosted({ quota: "unavailable" }, async (base, calls) => {
     const snapshot = join(fixture, ".portfolio-knowledge/hosted.json");
@@ -319,9 +375,8 @@ try {
     }
     const page = await verifySetupModel(base, calls, "off");
     assert.match(page, /data-retrieval="hybrid"/u);
-    assert.match(page, /<dd>Enhanced Search<[^>]+>Hybrid Search</u);
-    assert.match(page, /<h3>Enhanced Search<[^>]+>Hybrid Search</u);
-    assert.match(await readSetupPage(base, "/setup/smarter-search"), /Current search mode: <strong>Enhanced Search<\/strong><[^>]+>Hybrid Search/u);
+    assert.match(page, /<dd>Enhanced Search<span class="technical-label">Hybrid Search<\/span><\/dd>/u);
+    assert.match(await readSetupPage(base, "/setup/smarter-search"), /<h1>Enhanced Search<\/h1>[\s\S]*?<strong>Enhanced Search<\/strong><span class="technical-label">Hybrid Search<\/span>/u);
     const asset = await fetch(base);
     assert.equal(asset.status, 200);
     assert.equal(asset.headers.get("Cache-Control"), "no-store");
@@ -452,18 +507,6 @@ try {
     assert.equal(fallback.status, 200);
     assert.equal((await fallback.json()).answer, article);
     assert.deepEqual(await calls(), ["firewall", "qwen", "firewall"]);
-  });
-
-  await withHosted({ model: "1", overrides: {
-    PORTFOLIO_AI_QUOTA_SUPABASE_URL: undefined, PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY: undefined,
-    PORTFOLIO_HOSTED_QUOTA_DATABASE_URL: "postgres://fixture_quota:fixture_db_password@quota.fixture.invalid/fixture",
-  } }, async (base, calls) => {
-    const page = await verifySetupModel(base, calls, "configured");
-    assert.match(page, /data-postgres-quota="configured"/u);
-    const usage = await readSetupPage(base, "/setup/usage-controls");
-    assert.match(usage, /PostgreSQL quota settings are in place/u);
-    assert.doesNotMatch(usage, /Vercel Firewall request limit|Supabase quota is not configured|fixture_db_password|quota\.fixture\.invalid/u);
-    assert.deepEqual(await calls(), []);
   });
 
   await withHosted({ model: "1", firewall: "ready", questionLog: "enabled", timing: true }, async (base, calls, timings) => {
@@ -606,6 +649,9 @@ try {
     [{ model: "1", firewall: "ready", providerUnavailable: true }, ["firewall", "qwen"], "model_provider"],
     [{ model: "1", overrides: { QWEN_API_KEY: "revoked-provider-fixture" } }, ["supabase", "qwen"], "model_provider"],
     [{ model: "1", overrides: { PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY: "sb_secret_revoked_quota_fixture" } }, ["supabase"], "quota_unavailable"],
+    [{ model: "1", overrides: { PORTFOLIO_HOSTED_QUOTA_DATABASE_URL: "postgres://fixture_quota:test_pass@quota.fixture.invalid/fixture" } }, [], "quota_unavailable"],
+    [{ model: "1", overrides: { PORTFOLIO_AI_QUOTA_SUPABASE_URL: undefined, PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY: undefined,
+      PORTFOLIO_HOSTED_QUOTA_DATABASE_URL: "postgres://postgres:test_pass@quota.fixture.invalid/fixture" } }, [], "quota_unavailable"],
     [{ model: "1", firewall: "ready", withoutCredentials: true }, [], "model_configuration"],
     [{ model: "1", firewall: "ready", overrides: { QWEN_API_KEY: "sk-sp-fixture-token-plan" } }, [], "model_configuration"],
   ] as const) {
@@ -656,7 +702,6 @@ try {
     assert.equal((await fallback.json()).answer, article);
     assert.deepEqual(await calls(), ["firewall", "qwen", "firewall"]);
   });
-
   await mkdir(second);
   await prepareHosted(second);
   const approved = "/,/work/orbit";
@@ -665,12 +710,13 @@ try {
   await captureSecond("/drafts", 1);
   assert.equal(await readFile(join(second, ".portfolio-knowledge/hosted.json"), "utf8"), approvedSnapshot);
   await buildHosted("keyword", second);
+  const secondSetupGuideRef = "c".repeat(40);
   const secondProfile = {
     model: "0", retrieval: "keyword" as const, workdir: second,
-    overrides: { PORTFOLIO_SITE_ORIGIN: secondOrigin, PORTFOLIO_SOURCE_PATHS: approved },
+    overrides: { PORTFOLIO_SITE_ORIGIN: secondOrigin, PORTFOLIO_SOURCE_PATHS: approved, PORTFOLIO_AI_SOURCE_REVISION: secondSetupGuideRef },
   };
   await withHosted(secondProfile, async (base, calls) => {
-    const page = await verifySetupModel(base, calls, "off");
+    const page = await verifySetupModel(base, calls, "off", "qwen", secondSetupGuideRef);
     const [website, search, usage, logging, knowledge] = await Promise.all([
       readSetupPage(base, "/setup/website"),
       readSetupPage(base, "/setup/smarter-search"),
@@ -694,25 +740,23 @@ try {
     assert.match(website, /id="website-platform"/u);
     assert.match(website, /\bPublish\b/u);
     assert.match(website, /PORTFOLIO_SITE_ORIGIN/u);
-    assert.match(search, /Current search mode: <strong>Standard Search<\/strong><[^>]+>Keyword Search/u);
-    assert.match(search, /Hybrid Search uses matching words and meanings/u);
+    assert.match(search, /<h1>Enhanced Search<\/h1>[\s\S]*?<strong>Standard Search<\/strong><span class="technical-label">Keyword Search<\/span>/u);
+    assert.match(usage, /<h1>AI Usage &amp; Cost Limits<\/h1>/u);
     assert.match(usage, /\bestimat\w*\b/iu);
     assert.match(usage, /\bprovider\b/iu);
     assert.match(usage, /\bbill\w*\b/iu);
     assert.match(logging, /Supabase/u);
+    assert.match(logging, /<h1>Question Saving<\/h1>/u);
     assert.match(page, /data-retrieval="keyword"/u);
     assert.match(page, /data-question-logging="off"/u);
+    assert.match(page, /data-postgres-quota="not-configured"/u);
     const headings = Array.from(page.matchAll(/<h2\b[^>]*>\s*([^<]+)<\/h2>/gu), match => match[1].trim());
     assert.deepEqual(headings.slice(0, 4), [
       "Your assistant at a glance", "Add to your website", "Enhance your assistant", "Your assistant's knowledge",
     ]);
-    assert.match(page, /<dd>Standard Search<[^>]+>Keyword Search/u);
-    assert.match(page, /<h3>Enable Enhanced Search<[^>]+>Hybrid Search/u);
-    assert.match(page, /Set up Enhanced Search/u);
-    assert.match(page, /<h3>Connect an AI Model<[^>]+>LLM Generation/u);
-    assert.match(page, /Set up your AI model/u);
-    assert.match(page, /<dt>Question Saving<[^>]+>Question Logging/u);
-    assert.match(page, /<h3>AI Usage &amp; Cost Limits<[^>]+>Shared Quota/u);
+    assert.match(page, /<dd>Standard Search<span class="technical-label">Keyword Search<\/span><\/dd>/u);
+    assert.match(page, /<h3>Enable Enhanced Search<span class="technical-label">Hybrid Search<\/span><\/h3>/u);
+    assert.match(page, /<h3>Question Saving<span class="technical-label">Question Logging<\/span><\/h3>/u);
     assert.match(page, /Pages your assistant uses/u);
     assert.match(page, /\b2 (?:portfolio )?pages\b/u);
     assert.match(page, /Text sections/u);

@@ -22,7 +22,7 @@ flowchart LR
   Q --> H
   H --> E[Fuse ranks and assemble evidence]
   E --> R[Clarify, decline or return cited excerpts]
-  E --> M[Reserve quota and generate once]
+  E --> M[Check model limits and generate once]
   M --> V[Validate claims and resolve citations]
 ```
 
@@ -55,15 +55,15 @@ Hosts extending the engine can provide an `EmbeddingProvider` through the Next.j
 
 ## 3. Answer and validate
 
-Excerpt and generated replies use the same retrieval engine. Hosted deployments use Standard Search by default and return excerpts with server-owned source links without model credentials. Enabling generation adds a quota reservation and one provider call for supported requests. A clarification, unsafe request or insufficient evidence returns before that reservation. The generator receives approved passages, evidence identifiers and limited question context. The prompt treats these inputs as untrusted data and asks for structured claims, evidence keys and short follow-up suggestions.
+Excerpt and generated replies use the same retrieval engine. Hosted uses Standard Search (Keyword Search) by default and returns Content-based Answers with server-owned source links. For supported requests, the app checks its process-local model limits and any shared quota before making one provider call. A clarification, unsafe request or insufficient evidence returns before these checks. The generator receives approved passages, evidence identifiers and limited question context. The prompt treats these inputs as untrusted data and asks for structured claims, evidence keys and short follow-up suggestions.
 
-The server accepts evidence keys only from the current pack and rebuilds citation links from approved sources. It checks project scope, numbers, negation and personal contribution when supported by the available evidence. The server verifies selected text against one chunk or adjacent chunks in the same approved source section. A verified selection with insufficient evidence returns a decline. When Hosted cannot reserve quota or the provider fails, it can reuse that same pack for cited excerpts. The native Next.js endpoint retains its explicit HTTP errors for configured-model quota and provider failures.
+The server accepts evidence keys only from the current pack and rebuilds citation links from approved sources. It checks project scope, numbers, negation and personal contribution when supported by the available evidence. The server verifies selected text against one chunk or adjacent chunks in the same approved source section. A verified selection with insufficient evidence returns a decline. When Hosted reaches a model limit or the provider fails, it can reuse that same pack for cited excerpts. The native Next.js endpoint retains its explicit HTTP errors for configured-model quota and provider failures.
 
 ## 4. Integrate and operate
 
 Use the existing Hosted script with a public site on a framework that can load the script and frame, or the Next.js Registry item for an in-app React panel and typed API routes. The Vite preview runs on loopback and uses the same widget assets and core. The widget keeps the transcript in browser memory and sends the current question, available page or selection context, and up to five completed turns within the request size limit. A suggested follow-up carries a passage ID for a related section. The server verifies the ID and returns the cited excerpt without a model call. The native panel keeps recent turns in browser memory and sends only as many complete turns as fit the request limit.
 
-Excerpt mode needs no model key or database. Hosted generation can use a Vercel Firewall limit or the existing Supabase quota, depending on deployment. Native generated mode uses the existing shared quota. Qwen is the default generation provider when enabled. OpenAI and AI Gateway are alternatives with host configuration and applicable access policies. [Integration](integration.md) · [Security and deployment](security.md)
+Excerpt mode needs no model key or database. Hosted and native generation have built-in per-process limits and can use a shared Supabase quota. Hosted can also opt into a Vercel Firewall SDK quota. Qwen is the default generation provider when enabled. OpenAI and AI Gateway are alternatives with host configuration and applicable access policies. [Integration](integration.md) · [Security and deployment](security.md)
 
 The Vercel install command skips ONNX’s optional CUDA download and Puppeteer’s separate browser download. Hosted capture uses the Chromium binary provided for Linux builds. Enhanced Search bundles include the pinned model and retain one lazy CPU session per instance. Inference uses at most two CPU threads, capped by the parallelism reported by Node.js. Builds and requests each consume the applicable hosting allowances. Vercel meters Function memory by provisioned capacity and time. [Vercel Function limits](https://vercel.com/docs/functions/limitations) · [Fluid compute usage](https://vercel.com/docs/functions/usage-and-pricing)
 

@@ -22,6 +22,8 @@ const previousTemplateDigests = [
   "283d99f72f0783b94f732afd5ef2fc1f2a51176f1957ac3f451aea621daa9a05",
   "23bcb29780bd24c0b4f96829bd6054a63bfc4bb1287437fc044ab2f845ceff87",
   "d0a28ff46b6cb0d40abe74dc05c7083b6120080ff12a2023c3e43a2af3a74758",
+  // v1.2.9 release archive with its verified runtime commit substituted.
+  "e134362478d24dd6271f3b82730bf2b97d4e0acebd3e7d5f236de81be16a30d4",
 ];
 
 function normalize(text) {

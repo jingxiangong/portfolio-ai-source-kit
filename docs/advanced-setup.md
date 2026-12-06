@@ -1,6 +1,89 @@
 # Advanced Hosted Setup
 
-Use the Advanced workflow to deploy Generated Answers, Question Logging, or both. It runs in your portfolio's GitHub repository and deploys a separate assistant project in your Vercel account. The runner installs Vercel CLI `68.0.0`, the version used in the reference deployment. You can complete setup in GitHub, Vercel, and Supabase.
+Start with [AI Model Setup](../README.md#ai-model-setup) to connect a provider. Use this optional workflow when you want GitHub Actions to stage and promote assistant deployments, refresh sources automatically, or deploy with shared Supabase quota or question logging. This workflow runs in your portfolio's GitHub repository and deploys the separate assistant project in your Vercel account. It uses Vercel CLI `68.0.0`.
+
+## Qwen quick start
+
+Use these steps for Qwen with the bundled GitHub workflow and a shared Supabase quota. Download and extract the [Source Kit release](https://github.com/vincentlow02/portfolio-ai-source-kit/releases) you want to install. Use the installer and workflow from that release. The workflow selects the corresponding Hosted runtime by default. The installer uses Node.js 24 and a [signed-in GitHub CLI](https://cli.github.com/manual/gh_auth_login).
+
+If this is your first Portfolio AI setup, complete [Basic Setup](../README.md#basic-setup) and check an excerpt with a citation. For a trial, use a public test portfolio, a separate Vercel assistant project, and an authorized Supabase quota project. Check your Supabase project's availability before creating another one. This guide uses `qwen3.7-flash` with a Singapore Model Studio pay-as-you-go key. Review your provider's pricing and spending settings before sending a model test question. [Supabase Free project limits](https://supabase.com/docs/guides/platform/billing-on-supabase#free-plan) · [Model Studio API keys](https://www.alibabacloud.com/help/en/model-studio/get-api-key)
+
+### 1. Identify the assistant and install the workflow
+
+Have your portfolio's local GitHub checkout and the details for the **separate assistant project** ready. The tool finds the repository and default branch and reuses saved public settings. Use `--repo owner/repo` when checking GitHub settings from outside the portfolio checkout. If you use a site builder, you can use a separate GitHub repository initialized with a README. Clone it locally to install the workflow.
+
+If you use a terminal, run the commands from your portfolio checkout and replace `/path/to/kit` with the Source Kit folder. Use the options for the information available to you.
+
+| What you have | What to give the tool |
+| --- | --- |
+| An assistant checkout already linked to Vercel | `--assistant-dir` with its folder. The tool reads the Vercel team ID and project ID from the link. |
+| The assistant project's public `*.vercel.app` address | `--assistant-url` with that address. The tool can look up the **portfolio website** on the assistant's public `/setup` page. Supply `--vercel-team` and `--vercel-project` from Vercel if they are missing in the plan. |
+| The portfolio's public website address | `--portfolio-url` with the HTTPS origin when the plan is missing the address or the assistant's setup page is protected. |
+
+For example, use this plan if you have a linked assistant checkout and already know the portfolio address.
+
+```sh
+node "/path/to/kit/scripts/setup-ai-model.mjs" plan --assistant-dir "/path/to/assistant-checkout" --portfolio-url https://your-portfolio.example
+```
+
+Install the workflow in the confirmed GitHub checkout.
+
+```sh
+node "/path/to/kit/scripts/setup-ai-model.mjs" install
+```
+
+Review and publish the workflow on the repository's default branch. `install --upgrade` updates a recognized older template locally. If you keep a custom workflow, review the changes and use GitHub Actions for manual configuration and staging. The automatic stage command requires the current Kit template. If the current assistant already auto-promotes, run `configure --apply --pause` before applying a database migration or publishing an upgrade. [Prepare the Vercel project](#prepare-the-assistant-project) · [Existing installations](#maintain-an-existing-installation)
+
+### 2. Connect Qwen and Supabase
+
+If a Supabase quota project already serves your assistant, reuse it. Generate the read-only query with `quota-sql inspect` and run it in the project's **SQL Editor**. If it reports `current` and the grants are in place, continue to GitHub Secrets. For `legacy` or `mixed_or_incomplete`, follow the [existing installation steps](#maintain-an-existing-installation). In a `fresh` project, generate the setup SQL with the following command and run it once in **SQL Editor**.
+
+```sh
+node "/path/to/kit/scripts/setup-ai-model.mjs" quota-sql > portfolio-ai-quota.sql
+```
+
+Open the GitHub **Actions Secrets** link shown by the plan. If a private repository returns 404, switch the browser to the account that can manage its Actions secrets and reopen the link. Enter missing credentials directly in GitHub. Create a Singapore Model Studio pay-as-you-go key for this assistant, with **Custom → Access Model Scope** restricted to `qwen3.7-flash`. [Create a Model Studio key](https://www.alibabacloud.com/help/en/model-studio/get-api-key)
+
+| Secret name | What goes in GitHub |
+| --- | --- |
+| `VERCEL_TOKEN` | An access token scoped to the assistant's owning team |
+| `QWEN_API_KEY` | The Singapore Model Studio pay-as-you-go key |
+| `PORTFOLIO_AI_QUOTA_SUPABASE_SECRET_KEY` | The quota project's server-side key |
+
+In Vercel, check **Settings → Deployment Protection** for the separate assistant project. If its generated URLs require sign-in or a password, create a project-specific **Protection Bypass for Automation** credential and add it as `ASSISTANT_VERCEL_AUTOMATION_BYPASS_SECRET` in the same GitHub repository before staging. Leave Deployment Protection enabled. Use a signed-in Vercel browser session when testing the staged assistant yourself. [Protection Bypass for Automation](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)
+
+Give the installer the Supabase project's **API URL**, such as `https://your-project.supabase.co`. Reuse the target options from your first plan. Once the reviewed workflow is on the default branch, confirm the repository and assistant in the plan and apply it. The installer saves public settings in GitHub Variables and pauses automatic promotion before changes. Use `--model on` when your secrets are ready.
+
+```sh
+node "/path/to/kit/scripts/setup-ai-model.mjs" plan --model on --quota-url https://your-project.supabase.co
+node "/path/to/kit/scripts/setup-ai-model.mjs" configure --apply --model on --quota-url https://your-project.supabase.co
+```
+
+Add `--assistant-dir` or the `--vercel-team` and `--vercel-project` dashboard IDs, plus `--assistant-url` or `--portfolio-url`, if the plan shows those target details are missing. If your assistant already uses Smarter Search or configured source paths, carry those settings into the corresponding GitHub Variables so staging uses the same search mode and pages. [Optional workflow variables](#copy-and-configure-the-workflow)
+
+The Qwen defaults allow **3 calls per minute**, **15 per UTC day**, and **$0.50 per UTC day in estimated reservations**. The workspace's actual charges and provider spending controls are managed in Model Studio. [Model pricing](https://www.alibabacloud.com/help/en/model-studio/qwen3-7-flash) · [Advanced models and cost settings](#generated-answers)
+
+### 3. Stage, test, and promote
+
+```sh
+node "/path/to/kit/scripts/setup-ai-model.mjs" check
+node "/path/to/kit/scripts/setup-ai-model.mjs" stage
+```
+
+`check` reads saved settings, secret names, and the published workflow. `stage` starts a GitHub Actions run on the default branch. It reports the verified candidate URL or tells you which setting to fix. Use `verify --run RUN_ID` to resume checking that run. [Deployment Protection setup](#stage-and-verify-the-first-deployment)
+
+The bundled workflow checks the Supabase quota function without reserving quota. Open the candidate URL and verify the portfolio address and source list on `/setup`. Follow **AI-Generated Answers** and confirm the page shows **Qwen** and `qwen3.7-flash`. These checks do not send a model request. Apply the [per-IP Firewall rule](security.md#limit-public-chat-requests).
+
+When you are ready to make a provider call, ask about one specific fact stated in a listed source. Open the answer's citation and confirm the passage. For a dedicated quota test, stage with `PORTFOLIO_AI_QUOTA_PER_DAY=1` and `PORTFOLIO_AI_TIMING=1` and start in a fresh UTC quota window. Send the same question again in a new conversation. The first request should record `answerMode: model` and `answerStatus: answered` in Vercel runtime logs. The second should return a cited excerpt and record `fallbackReason: quota_denied`. Follow the [staged verification and promotion steps](#stage-and-verify-the-first-deployment) when you are ready to change your live assistant.
+
+### Maintain an existing installation
+
+1. Run `plan` to compare saved settings and the local and published workflow. Use `install --upgrade` for an exact match to a supported older Kit workflow, then review and publish the change. Use the [current workflow template](../examples/deploy-portfolio-ai-advanced.yml) to review a custom workflow.
+2. Use `plan --set PORTFOLIO_AI_QUOTA_PER_DAY=10` to preview a model or quota change, then use the same option with `configure --apply`. Repeat `--set` for the public model, quota, timing, or verified source revision variables you intend to update. Use `--model off` to plan and deploy a switch back to cited excerpts. If question logging had been using the quota connection, configure its own URL and server key first. Extra operators should avoid editing the same Variables during an apply. If a write is interrupted, rerun `plan` to see what was saved, then retry.
+3. When changing credentials, let any active workflow finish, run `configure --apply --pause`, and rotate the named Secrets directly in GitHub. When moving to a different quota project, check the new schema and update its Actions API URL and matching server key together before staging again. Run `check` and `stage` again. Re-enable automatic promotion only after verifying and promoting the new stage.
+4. For a potentially older quota schema, run `quota-sql inspect` and execute that read-only query in Supabase **SQL Editor**. For `fresh`, generate `quota-sql`. For `legacy`, generate `quota-sql upgrade` and coordinate the database and runtime cutover. For `current`, review the existing grants before changing them. For `mixed_or_incomplete`, review the affected project before applying migrations. The upgrade uses the existing permissions and rename migrations in one transaction and preserves recorded usage. [Database upgrade and runtime cutover](security.md#upgrade-existing-supabase-quota-and-analytics)
+
+If you are setting up entirely in the browser, use the same Vercel preparation, the [manual workflow variables](#copy-and-configure-the-workflow), and the [Supabase quota migrations](security.md#protect-requests-and-model-spending).
 
 ## Qwen quick start
 
