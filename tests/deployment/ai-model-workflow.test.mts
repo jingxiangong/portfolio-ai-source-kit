@@ -47,6 +47,23 @@ test("Workflow matching accepts line endings and rejects custom content without 
   assert.equal(await readFile(target, "utf8"), customization);
 });
 
+test("A stock v1.2.10 workflow upgrades only with the upgrade option", async (t) => {
+  const root = await checkout(t);
+  const template = await readWorkflowTemplate();
+  // That release used the same workflow body with its own revision expanded into the ZIP.
+  const previousTemplate = template.replace(/BUNDLED_SOURCE_REVISION: '[a-f0-9]{40}'/u,
+    "BUNDLED_SOURCE_REVISION: '197c71ff97b65bb7924c3630c0f6be8718e1ed6a'");
+  const target = join(root, workflowPath);
+  await mkdir(join(root, ".github", "workflows"), { recursive: true });
+  await writeFile(target, previousTemplate);
+
+  assert.equal(await inspectWorkflow(root), "upgradeable");
+  await assert.rejects(syncWorkflow(root), /Run the setup upgrade/u);
+  assert.equal(await readFile(target, "utf8"), previousTemplate);
+  assert.equal(await syncWorkflow(root, { upgrade: true }), "upgraded");
+  assert.equal(await readFile(target, "utf8"), template);
+});
+
 test("Workflow migration refuses a linked workflow file", async (t) => {
   const root = await checkout(t);
   await mkdir(join(root, ".github", "workflows"), { recursive: true });

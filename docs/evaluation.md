@@ -73,3 +73,9 @@ The audit compares every file and byte with the selected Git tree, checks archiv
 | Response has a valid citation but unsupported details | Compare each claim to the cited passage and check whether the source content, retrieval settings or validation need adjustment. |
 
 Use synthetic questions and public sources in issue reports. [Security](security.md) · [Architecture](architecture.md)
+
+## Maintenance backlog
+
+- Enhanced Search retrieved more paraphrased questions in the release audit and sometimes cited a less relevant passage. Expand fixtures to track paraphrase coverage and citation relevance.
+- Direct Windows Next.js builds can trace unused ONNX files in Standard Search. Check file tracing again when upgrading Next.js.
+- Review the unused ESLint directive in the Atlas mock fixture and the npm compatibility warning for the ONNX install setting during routine tooling maintenance.

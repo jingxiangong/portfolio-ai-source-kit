@@ -4,7 +4,7 @@ Start with [AI Model Setup](../README.md#ai-model-setup) to connect a provider. 
 
 ## Qwen quick start
 
-Use these steps for Qwen with the bundled GitHub workflow and a shared Supabase quota. Download and extract the [v1.2.10 source ZIP](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/download/v1.2.10/portfolio-ai-source-v1.2.10.zip). Use the installer and workflow from that release. The workflow selects the corresponding Hosted runtime by default. The installer uses Node.js 24 and a [signed-in GitHub CLI](https://cli.github.com/manual/gh_auth_login).
+Use these steps for Qwen with the bundled GitHub workflow and a shared Supabase quota. Download and extract the [v1.2.11 source ZIP](https://github.com/vincentlow02/portfolio-ai-source-kit/releases/download/v1.2.11/portfolio-ai-source-v1.2.11.zip). Use the installer and workflow from that release. The workflow selects the corresponding Hosted runtime by default. The installer uses Node.js 24 and a [signed-in GitHub CLI](https://cli.github.com/manual/gh_auth_login).
 
 If this is your first Portfolio AI setup, complete [Basic Setup](../README.md#basic-setup) and check an excerpt with a citation. For a trial, use a public test portfolio, a separate Vercel assistant project, and an authorized Supabase quota project. Check your Supabase project's availability before creating another one. This guide uses `qwen3.7-flash` with a Singapore Model Studio pay-as-you-go key. Review your provider's pricing and spending settings before sending a model test question. [Supabase Free project limits](https://supabase.com/docs/guides/platform/billing-on-supabase#free-plan) · [Model Studio API keys](https://www.alibabacloud.com/help/en/model-studio/get-api-key)
 

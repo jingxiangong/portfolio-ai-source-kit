@@ -16,7 +16,7 @@ type SetupStatus = {
 };
 
 const repository = "https://github.com/vincentlow02/portfolio-ai-source-kit";
-const releasedDocsRef = "v1.2.10";
+const releasedDocsRef = "v1.2.11";
 const providerNames: Record<string, string> = { qwen: "Qwen", openai: "OpenAI", gateway: "Vercel AI Gateway" };
 const setupProviders = {
   qwen: { name: "Qwen", key: "QWEN_API_KEY", keyGuide: "https://www.alibabacloud.com/help/en/model-studio/get-api-key", hint: "Create a pay-as-you-go Model Studio API key in Singapore for the default endpoint." },
