@@ -1,17 +1,10 @@
 import { lookup } from "node:dns/promises";
 import { get } from "node:https";
-import { BlockList } from "node:net";
 import type { ResponseForRequest } from "puppeteer";
 import { hostedPortfolioOrigin } from "../../lib/knowledge/hosted-origin";
+import { isPublicIpv4 } from "../../lib/knowledge/public-ipv4.mjs";
 import { launchBrowser } from "./anonymous-browser.mjs";
 import { crawlerUserAgent } from "./robots-policy";
-
-const nonPublic = new BlockList();
-for (const [network, length] of [
-  ["0.0.0.0", 8], ["10.0.0.0", 8], ["100.64.0.0", 10], ["127.0.0.0", 8], ["169.254.0.0", 16],
-  ["172.16.0.0", 12], ["192.0.0.0", 24], ["192.0.2.0", 24], ["192.88.99.0", 24], ["192.168.0.0", 16],
-  ["198.18.0.0", 15], ["198.51.100.0", 24], ["203.0.113.0", 24], ["224.0.0.0", 3],
-] as const) nonPublic.addSubnet(network, length);
 
 export function launchHostedPortfolioBrowser() {
   // Only the pinned HTTPS loader can fetch hosted portfolio resources.
@@ -36,7 +29,7 @@ export async function hostedResourceLoader(value: string) {
   const origin = hostedPortfolioOrigin(value);
   const { hostname } = new URL(origin);
   const addresses = await lookup(hostname, { family: 4, all: true });
-  if (!addresses.length || addresses.some(({ address }) => nonPublic.check(address))) {
+  if (!addresses.length || addresses.some(({ address }) => !isPublicIpv4(address))) {
     throw new Error("The portfolio domain must resolve to a public IPv4 address");
   }
   const address = addresses[0].address;

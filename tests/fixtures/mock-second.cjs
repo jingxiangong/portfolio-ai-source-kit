@@ -9,7 +9,7 @@ globalThis.fetch = async (input, init) => {
     if (process.env.TEST_SECOND_QUOTA_MODE === "unavailable") return new Response(null, { status: 503 });
     return Response.json(true);
   }
-  if (url.hostname !== "second-model.invalid") {
+  if (url.hostname !== "dashscope-intl.aliyuncs.com") {
     assert.equal(url.hostname, "127.0.0.1", "The fixture attempted an unexpected outbound connection");
     return delegate(input, init);
   }

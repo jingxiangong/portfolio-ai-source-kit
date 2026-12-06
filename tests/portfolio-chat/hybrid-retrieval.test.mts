@@ -126,9 +126,9 @@ test("clarification avoids reservation and respects explicit history and verifie
     { access:"public", format:"rendered", page:{url:"/work/alpha",title:"Alpha",language:"en",kind:"case-study",projectId:"alpha"}, sections:[{title:"Testing",anchor:"test",text:"Alpha was tested with volunteers."}] },
     { access:"public", format:"rendered", page:{url:"/work/beta",title:"Beta",language:"en",kind:"case-study",projectId:"beta"}, sections:[{title:"Testing",anchor:"test",text:"Beta was tested with gardeners."}] },
   ], "context-fixture", async () => {});
-  const model = createModelReply(projects, { PORTFOLIO_AI_PROVIDER:"qwen", QWEN_API_KEY:"fixture-only", QWEN_BASE_URL:"https://fixture.invalid/v1", QWEN_MODEL:"qwen3.7-flash" });
+  const model = createModelReply(projects, { PORTFOLIO_AI_PROVIDER:"qwen", QWEN_API_KEY:"fixture-only", QWEN_MODEL:"qwen3.7-flash" });
   let reservations = 0;
-  const reply = await model(question("How was it tested?"), "en", undefined, {reserve:async () => { reservations++; return true; }});
+  const reply = await model(question("How was it tested?"), "en", undefined, {reserve:async () => { reservations++; return false; }});
   assert.equal(reservations, 0);
   assert.match(reply.answer, /Which project/);
   const page = parsePageContext({pathname:"/work/alpha",lang:"en"}, projects);
@@ -185,7 +185,7 @@ test("explicit plural follow-ups retain both compared projects without resolving
   }
   const missing=[...question("How were both projects tested?")];
   assert.deepEqual(resolveContext(missing,projects).projects,[]);
-  const model=createModelReply(projects,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+  const model=createModelReply(projects,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
   let reservations=0;
   for (const [text,language] of [["What about both projects?","en"],["这两个项目呢？","zh"],["両方のプロジェクトは？","ja"]] as const){
     const messages=[...prior,...question(text)];
@@ -227,7 +227,7 @@ test("explicit plural follow-ups retain both compared projects without resolving
   ],"plural-one-sided",async()=>{});
   const oneSidedHistory=[...prior,...question("What materials did both projects use?")];
   assert.deepEqual((await excerptReply(oneSided,oneSidedHistory,"en")).sources,[]);
-  const oneSidedModel=createModelReply(oneSided,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+  const oneSidedModel=createModelReply(oneSided,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
   let oneSidedReservations=0;
   assert.deepEqual((await oneSidedModel(oneSidedHistory,"en",undefined,{reserve:async()=>{oneSidedReservations++;return false;}})).sources,[]);
   assert.equal(oneSidedReservations,0);
@@ -288,7 +288,7 @@ test("oversized multi-project comparison fails closed before retrieval",async()=
   assert.equal(phases.includes("semantic"),false);
   assert.equal((await prepareAnswer({corpus:projects,messages,language:"en"})).answer?.insufficient,true);
   let reservations=0;
-  const model=createModelReply(projects,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+  const model=createModelReply(projects,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
   assert.deepEqual((await model(messages,"en",undefined,{reserve:async()=>{reservations++;return false;}})).sources,[]);
   assert.equal(reservations,0);
 });
@@ -311,7 +311,7 @@ test("Japanese passive verification preserves project scope and requested attrib
   })!;
   await generateAnswer({corpus:projects,messages:supported,language:"ja",config:{ownerName:"Example"}},result.pack,fake,true);
   assert.equal(modelCalls,1);
-  const model=createModelReply(projects,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+  const model=createModelReply(projects,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
   let reservations=0;
   for(const text of ["両方のプロジェクトは火星でどのように検証されましたか？","両方のプロジェクトの検証費用はいくらですか？","両方のプロジェクトはどこで検証されましたか？","両方のプロジェクトは検証されませんでしたか？"]){
     const messages=[...prior,...question(text)];
@@ -342,7 +342,7 @@ test("Japanese generic method and participant count require relevant public evid
     ["The team did not test a prototype with eight librarians.","Researchers never tested a prototype with five rangers."],
   ] as const){
     const unsupported=await make(first,second);
-    const model=createModelReply(unsupported,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+    const model=createModelReply(unsupported,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
     let reservations=0;
     assert.deepEqual((await model(countQuestion,"ja",undefined,{reserve:async()=>{reservations++;return false;}})).sources,[]);
     assert.equal(reservations,0);
@@ -365,7 +365,7 @@ test("Japanese testing comparisons preserve participant and method relations acr
   }
   for(const text of ["両方のプロジェクトの火星での検証に参加した人は何人ですか？","それぞれのプロジェクトは火星でどんな方法で検証されたのですか？"]){
     const messages=[...prior,...question(text)];
-    const reply=createModelReply(fixture,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+    const reply=createModelReply(fixture,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
     let reservations=0;
     assert.deepEqual((await reply(messages,"ja",undefined,{reserve:async()=>{reservations++;return false;}})).sources,[]);
     assert.equal(reservations,0,text);
@@ -380,7 +380,7 @@ test("Japanese testing comparisons preserve participant and method relations acr
   const planned=await make("The team plans to test the exhibit with six visitors during a workshop.","Researchers will test the prototype with four staff during an interview session.");
   for(const text of ["両方のプロジェクトは何人で検証されましたか？","それぞれのプロジェクトはどんな方法で検証されたのですか？"]){
     let reservations=0;
-    const reply=createModelReply(planned,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+    const reply=createModelReply(planned,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
     assert.deepEqual((await reply([...prior,...question(text)],"ja",undefined,{reserve:async()=>{reservations++;return false;}})).sources,[]);
     assert.equal(reservations,0,text);
   }
@@ -400,7 +400,7 @@ test("cross-language participant-count retrieval keeps every original qualifier"
   }
   for(const text of ["両方のプロジェクトの火星での検証に参加した人は何人ですか？","両方のプロジェクトで検証した潜水艦の参加者は何人ですか？","両方のプロジェクトは何人で検証されませんでしたか？"]){
     let reservations=0;
-    const model=createModelReply(fixture,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+    const model=createModelReply(fixture,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
     const messages=[...prior,...question(text)];
     assert.deepEqual((await model(messages,"ja",undefined,{reserve:async()=>{reservations++;return false;}})).sources,[],text);
     assert.equal(reservations,0,text);

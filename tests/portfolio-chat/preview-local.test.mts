@@ -48,7 +48,7 @@ async function startPreview(t: TestContext, model = false, origin = portfolioOri
       PORTFOLIO_RETRIEVAL_MODE: retrievalMode,
       PORTFOLIO_HOSTED_MODEL: model ? "1" : undefined,
       ...(model ? {
-        PORTFOLIO_AI_PROVIDER: "qwen", QWEN_API_KEY: "test-preview-credential", QWEN_BASE_URL: "https://preview-fixture.invalid/v1",
+        PORTFOLIO_AI_PROVIDER: "qwen", QWEN_API_KEY: "test-preview-credential", QWEN_BASE_URL: undefined,
         QWEN_JSON_MODE: "object", QWEN_MODEL: "qwen3.7-flash", QWEN_ENABLE_THINKING: "false",
       } : {}),
     },

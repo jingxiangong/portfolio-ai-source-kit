@@ -36,7 +36,6 @@ test("genuine placeholder and heading selections return insufficient information
   const model = createModelReply(corpus, {
     PORTFOLIO_AI_PROVIDER: "qwen",
     QWEN_API_KEY: "fixture-only",
-    QWEN_BASE_URL: "https://fixture.invalid/v1",
     QWEN_MODEL: "qwen3.7-flash",
   });
   for (const [text, section] of [[placeholder, "display"], ["Display", "display"], ["Studies", "studies"], ["Details forthcoming.", "updates"]]) {

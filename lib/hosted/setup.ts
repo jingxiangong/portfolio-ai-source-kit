@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { validatedModelId } from "../portfolio-chat/model-settings.mjs";
 import type { HostedModelStatus, HostedSetupConnections, HostedSetupModel } from "./runtime";
 
 type SetupStatus = {
@@ -17,10 +18,11 @@ type SetupStatus = {
 
 const repository = "https://github.com/vincentlow02/portfolio-ai-source-kit";
 const releasedDocsRef = "v1.2.11";
-const providerNames: Record<string, string> = { qwen: "Qwen", openai: "OpenAI", gateway: "Vercel AI Gateway" };
+const providerNames: Record<string, string> = { qwen: "Qwen", openai: "OpenAI", gateway: "Vercel AI Gateway", custom: "Custom (OpenAI-compatible)" };
 const setupProviders = {
   qwen: { name: "Qwen", key: "QWEN_API_KEY", keyGuide: "https://www.alibabacloud.com/help/en/model-studio/get-api-key", hint: "Create a pay-as-you-go Model Studio API key in Singapore for the default endpoint." },
   openai: { name: "OpenAI", key: "OPENAI_API_KEY", keyGuide: "https://platform.openai.com/api-keys", hint: "Create an API key in an OpenAI project with API billing enabled." },
+  custom: { name: providerNames.custom, key: "PORTFOLIO_AI_CUSTOM_API_KEY", keyGuide: "", hint: "Use a trusted public HTTPS endpoint that supports OpenAI Chat Completions and structured JSON Schema output. Use a dedicated key for that service." },
 };
 
 function isSetupProvider(provider: unknown): provider is keyof typeof setupProviders {
@@ -398,6 +400,7 @@ function modelSetup(status: SetupStatus, requestedProvider: unknown, sourceGuide
   const modelGuide = `${sourceGuide}/docs/advanced-setup.md#generated-answers`;
   const byokGuide = `${sourceGuide}/README.md#ai-model-setup`;
   const model = status.modelStatus === "configured" ? status.modelDetails : undefined;
+  const modelName = model?.provider !== "custom" ? validatedModelId(model?.name, process.env) : null;
   const selected = isSetupProvider(requestedProvider) ? requestedProvider
     : isSetupProvider(model?.provider) ? model.provider : "qwen";
   const provider = setupProviders[selected];
@@ -405,24 +408,25 @@ function modelSetup(status: SetupStatus, requestedProvider: unknown, sourceGuide
     <section class="detail-copy" aria-labelledby="ai-steps-title">
       <h2 id="ai-steps-title">${model ? "Manage AI answers" : "Connect your API key"}</h2>
       <p>${answerPresentation[status.modelStatus].costStatus}</p>
-      ${model ? `<p>Configured model <strong>${escapeHtml(providerNames[model.provider] ?? model.provider)}</strong> · <code>${escapeHtml(model.name)}</code></p>` : ""}
+      ${model ? `<p>Configured model <strong>${escapeHtml(providerNames[model.provider] ?? model.provider)}</strong>${modelName ? ` · <code>${escapeHtml(modelName)}</code>` : ""}</p>` : ""}
       <ol class="steps">
         <li>
           <strong>Choose a provider</strong>
           <nav class="model-providers" aria-label="Model provider">
             ${Object.entries(setupProviders).map(([id, option]) => `<a class="button" href="?provider=${id}"${id === selected ? ' aria-current="true"' : ""}>${option.name}</a>`).join("")}
           </nav>
-          <p>${provider.hint} <a href="${provider.keyGuide}">Get your ${provider.name} API key</a>.</p>
+          <p>${provider.hint}${provider.keyGuide ? ` <a href="${provider.keyGuide}">Get your ${provider.name} API key</a>.` : ""}</p>
         </li>
         <li>
           <strong>Enable AI answers on your server</strong>
           <p>On Vercel, run this command in your linked assistant project and enter your API key at the hidden prompt. It creates a candidate that you can promote after testing. If the project has no portfolio origin setting yet, add <code>--portfolio-url https://your-portfolio.example</code>.</p>
           <pre><code>node scripts/setup-ai-model.mjs vercel --provider ${selected}</code></pre>
+          ${selected === "custom" ? "<p>The CLI also prompts for your HTTPS Base URL and Model ID.</p>" : ""}
           <p>On a self-hosted server, run <code>node scripts/setup-ai-model.mjs local --provider ${selected}</code> and restart the assistant with <code>PORTFOLIO_AI_DEPLOYMENT=production</code>. For manual setup, pass these variables to the server runtime.</p>
           <pre><code>PORTFOLIO_AI_DEPLOYMENT=production
 PORTFOLIO_HOSTED_MODEL=1
 PORTFOLIO_AI_PROVIDER=${selected}
-${provider.key}=&lt;your key&gt;</code></pre>
+${selected === "custom" ? "PORTFOLIO_AI_CUSTOM_BASE_URL=https://api.example.com/v1\nPORTFOLIO_AI_MODEL=&lt;your model ID&gt;\n" : ""}${provider.key}=&lt;your key&gt;</code></pre>
           <p><a href="${byokGuide}">Vercel, self-hosted and local preview instructions</a></p>
         </li>
         <li>
@@ -435,7 +439,7 @@ ${provider.key}=&lt;your key&gt;</code></pre>
       <h2 id="ai-lifecycle-title">Rotate a key or turn AI off</h2>
       <p>To rotate a key, repeat setup with the replacement key and verify a cited answer. On Vercel, promote the verified candidate before revoking the previous key.</p>
       <p>To return to content-based answers, run <code>node scripts/setup-ai-model.mjs vercel --off</code> and verify the candidate before promotion. On a self-hosted server, run <code>node scripts/setup-ai-model.mjs local --off</code> and restart.</p>
-      <p>If you used <code>--portfolio-url</code>, include it for each new candidate. Older Vercel deployment URLs can still use their saved keys. Revoke unused keys after switching.</p>
+      <p>If you used <code>--portfolio-url</code>, include it for each new candidate. Turning AI off leaves saved local keys and older Vercel deployment credentials in place. Revoke retired keys at the provider, remove unused local keys, and protect or remove obsolete deployments.</p>
     </section>` : ""}
     <section class="detail-copy" aria-labelledby="ai-controls-title">
       <h2 id="ai-controls-title">AI usage protections</h2>

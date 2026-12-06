@@ -30,7 +30,7 @@ test("specific factual intent requires corresponding evidence, including cross-l
 });
 
 test("unsupported price, salary, manufacturer, count and date questions skip quota and generation",async()=>{
- const model=createModelReply(corpus,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_BASE_URL:"https://fixture.invalid/v1",QWEN_MODEL:"qwen3.7-flash"});
+ const model=createModelReply(corpus,{PORTFOLIO_AI_PROVIDER:"qwen",QWEN_API_KEY:"fixture-only",QWEN_MODEL:"qwen3.7-flash"});
  let reservations=0;
  for(const q of ["SDカードを製造している会社はどこですか？","病院の看護師は何時に給料を受け取りますか？","授業用のパネルを購入するにはいくらかかりますか？","Loom のパネルは何枚ありますか？","Loom の教材はいつから使われていますか？"]){
   const reply=await model(user(q),"ja",undefined,{reserve:async()=>{reservations++;return false;}});

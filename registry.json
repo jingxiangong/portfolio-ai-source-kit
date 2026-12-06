@@ -86,6 +86,11 @@
           "target": "~/lib/knowledge/published-links.ts"
         },
         {
+          "path": "lib/knowledge/public-ipv4.mjs",
+          "type": "registry:file",
+          "target": "~/lib/knowledge/public-ipv4.mjs"
+        },
+        {
           "path": "lib/knowledge/rendered.ts",
           "type": "registry:file",
           "target": "~/lib/knowledge/rendered.ts"
@@ -179,6 +184,16 @@
           "path": "lib/portfolio-chat/provider.ts",
           "type": "registry:file",
           "target": "~/lib/portfolio-chat/provider.ts"
+        },
+        {
+          "path": "lib/portfolio-chat/model-settings.mjs",
+          "type": "registry:file",
+          "target": "~/lib/portfolio-chat/model-settings.mjs"
+        },
+        {
+          "path": "lib/portfolio-chat/model-transport.ts",
+          "type": "registry:file",
+          "target": "~/lib/portfolio-chat/model-transport.ts"
         },
         {
           "path": "lib/portfolio-chat/request-body.ts",

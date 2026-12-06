@@ -116,7 +116,7 @@ function directWidgetReply(corpus: PortfolioCorpus, messages: ChatMessage[], lan
 }
 
 export function createModelReply(corpus: PortfolioCorpus, env: Record<string, string | undefined> = process.env, config = defaultPortfolioChatConfig) {
-  const provider = configureModel(env);
+  const provider = configureModel(env, undefined, { allowCustom: true });
   if (!provider) throw new Error("Configure a supported model provider before enabling model replies");
   const objectMode = provider.provider === "qwen" && provider.jsonMode === "object";
 
@@ -160,7 +160,8 @@ export function createModelReply(corpus: PortfolioCorpus, env: Record<string, st
       releaseModel?.();
     }
   };
-  return Object.assign(reply, { modelDetails: { provider: provider.provider, name: provider.modelId } });
+  const modelDetails = provider.provider === "custom" ? { provider: provider.provider } : { provider: provider.provider, name: provider.modelId };
+  return Object.assign(reply, { modelDetails });
 }
 
 export async function excerptReply(corpus: PortfolioCorpus, messages: ChatMessage[], language: ResponseLanguage,

@@ -1,6 +1,13 @@
 const assert = require("node:assert/strict");
+const dns = require("node:dns/promises");
+const { EventEmitter } = require("node:events");
 const { appendFileSync } = require("node:fs");
+const https = require("node:https");
+const { syncBuiltinESMExports } = require("node:module");
+const { Readable } = require("node:stream");
 const delegate = globalThis.fetch;
+const guardedHosts = new Set(["atlas-model.invalid", "custom-model.fixture.invalid"]);
+const pinnedFixtureAddress = "93.184.215.14";
 const mark = kind => {
   if (process.env.TEST_ATLAS_REQUEST_LOG) appendFileSync(process.env.TEST_ATLAS_REQUEST_LOG, kind + "\n");
 };
@@ -70,11 +77,12 @@ globalThis.fetch = async (input, init) => {
   }
   const qwenPreset = url.hostname === "dashscope-intl.aliyuncs.com";
   const openAI = url.hostname === "api.openai.com";
-  if (url.hostname !== "atlas-model.invalid" && !qwenPreset && !openAI) {
+  const custom = url.hostname === "custom-model.fixture.invalid";
+  if (!guardedHosts.has(url.hostname) && !qwenPreset && !openAI) {
     if (process.env.TEST_ATLAS_LOCAL_ONLY === "1") assert.equal(url.hostname, "127.0.0.1", "The fixture attempted an unexpected outbound connection");
     return delegate(input, init);
   }
-  mark(openAI ? "openai" : "qwen");
+  mark(custom ? "custom" : openAI ? "openai" : "qwen");
   assert.equal(init.redirect, "error");
   assert.ok(!process.env.TEST_ATLAS_QUOTA_MODE ||
     (process.env.TEST_ATLAS_QUOTA_MODE === "single" && quotaChecks === 1), "model must not be called when shared quota fails");
@@ -86,6 +94,13 @@ globalThis.fetch = async (input, init) => {
     assert.equal(auth, "Bearer fixture-only");
     assert.equal(url.pathname, openAI ? "/v1/responses" : "/compatible-mode/v1/chat/completions");
     assert.equal(request.model, openAI ? "gpt-4o-mini" : "qwen3.7-flash");
+  }
+  if (custom) {
+    assert.equal(auth, "Bearer fixture-custom-secret-key");
+    assert.equal(url.pathname, "/v1/chat/completions");
+    assert.equal(request.model, "fixture-custom-model-v1");
+    assert.equal(request.response_format.type, "json_schema");
+    assert.equal(request.enable_thinking, undefined);
   }
   const messages = openAI ? request.input : request.messages;
   const content = item => typeof item.content === "string" ? item.content : item.content.map(part => part.text).join("\n");
@@ -104,6 +119,7 @@ globalThis.fetch = async (input, init) => {
   if (/compare/iu.test(query) && lanternOverview) claims.push(claim("Lantern helps people find step-free routes through public buildings.", lanternOverview));
   else if (/lantern|tactile|libraries/u.test(query.toLowerCase()) && lantern) claims.push(claim("The Lantern team tested tactile signs at six libraries.", lantern));
   if (/signal/u.test(query.toLowerCase()) && signal) claims.push(claim("Signal uses colored arrival indicators.", signal));
+  if (custom && process.env.TEST_ATLAS_CUSTOM_ECHO === "1" && claims.length) claims[0].text = "fixture-custom-secret-key";
   const output = { language: "en", insufficient: claims.length === 0, claims, recommendedProjectIds: [],
     followUpQuestions: claims.length ? ["What did the Lantern team test?"] : [] };
   if (openAI) {
@@ -116,3 +132,33 @@ globalThis.fetch = async (input, init) => {
     choices: [{ index: 0, message: { role: "assistant", content: JSON.stringify(output) }, finish_reason: "stop" }],
     usage: { prompt_tokens: 600, completion_tokens: 70, total_tokens: 670 } });
 };
+
+// Stub only the named model fixtures and verify that the production transport pins DNS before sending the request.
+const realLookup = dns.lookup;
+dns.lookup = (hostname, options) => guardedHosts.has(hostname)
+  ? Promise.resolve([{ address: pinnedFixtureAddress, family: 4 }])
+  : realLookup(hostname, options);
+const realRequest = https.request;
+https.request = (url, options, receive) => {
+  if (!(url instanceof URL) || !guardedHosts.has(url.hostname)) return realRequest(url, options, receive);
+  assert.equal(options.servername, url.hostname);
+  assert.equal(options.rejectUnauthorized, true);
+  assert.equal(options.agent, false);
+  options.lookup(url.hostname, { family: 4 }, (error, address, family) => {
+    assert.ifError(error);
+    assert.equal(address, pinnedFixtureAddress);
+    assert.equal(family, 4);
+  });
+  const outgoing = new EventEmitter();
+  outgoing.end = async body => {
+    try {
+      const response = await globalThis.fetch(url, { ...options, body, redirect: "error" });
+      const incoming = Readable.from([Buffer.from(await response.arrayBuffer())]);
+      incoming.statusCode = response.status;
+      incoming.headers = Object.fromEntries(response.headers);
+      receive(incoming);
+    } catch (error) { outgoing.emit("error", error); }
+  };
+  return outgoing;
+};
+syncBuiltinESMExports();

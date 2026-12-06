@@ -37,6 +37,11 @@ export async function executeGeneration(
     options.onUsage?.(result.usage);
     signal.throwIfAborted();
     const output = (objectMode ? objectSchema : b2Schema).parse(result.output);
+    if (provider.containsCredential) {
+      const values = [...output.claims.flatMap(claim => [claim.text, ...claim.evidenceKeys]),
+        ...output.recommendedProjectIds, ...output.followUpQuestions];
+      if (values.some(provider.containsCredential)) throw new GenerationError("provider");
+    }
     return { output, usage: {
       model: provider.modelId, provider: provider.provider,
       inputTokens: result.usage.inputTokens ?? null, outputTokens: result.usage.outputTokens ?? null,

@@ -37,9 +37,10 @@ const usage = [
   "Usage: node scripts/setup-ai-model.mjs [command] [portfolio-folder] [options]",
   "",
   `  local         Select Qwen or OpenAI and save your key to ${hostedModelEnvFile} (default).`,
-  "                Options: --provider qwen|openai, --off, --native to use a native app's .env.local.",
+  "                Options: --provider qwen|openai|custom, --off, --native to use a native app's .env.local.",
   "  vercel        Create a candidate in a linked Vercel project before switching its live domain.",
-  "                Options: --provider qwen|openai, --off, --portfolio-url HTTPS_ORIGIN.",
+  "                Options: --provider qwen|openai|custom, --off, --portfolio-url HTTPS_ORIGIN.",
+  "                Custom Provider is available for Hosted setup only.",
   "",
   "Use these commands for optional GitHub Actions deployment and shared quota.",
   "  plan          Identify the target and preview model settings and missing secrets.",
@@ -177,8 +178,10 @@ export async function main([command, ...args]) {
       if (error.code) throw new Error(`Could not safely update ${filename}. Check that the app directory is writable.`);
       throw error;
     }
-    if (values.off) console.log(`AI generation is off in ${filename}. Restart the server to apply the settings.`);
-    else {
+    if (values.off) {
+      console.log(`AI generation is off in ${filename}. Restart the server to apply the settings.`);
+      console.log("Stored keys are retained. Revoke retired keys at the provider and remove their saved values when no longer needed.");
+    } else {
       console.log(`Saved ${name} settings to the server's ${filename}.`);
       console.log(values.native ? "Restart the native app server to apply the settings."
         : "For local chat, run npm run preview:chat -- --model after approving your portfolio sources.");
